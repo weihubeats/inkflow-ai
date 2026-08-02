@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}URL to WeChat Writer{% endblock %}</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/htmx.org@2.0.0"></script>
+<script src="/static/app.js"></script>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen">
+<nav class="bg-gray-800 border-b border-gray-700 px-6 py-3">
+  <div class="max-w-7xl mx-auto flex items-center justify-between">
+    <h1 class="text-lg font-bold">URL to WeChat Writer</h1>
+    <div class="flex gap-4 text-sm">
+      <a href="/" class="hover:text-indigo-400">首页</a>
+      <a href="/jobs" class="hover:text-indigo-400">任务列表</a>
+      <a href="/articles" class="hover:text-indigo-400">文章库</a>
+      <a href="/settings" class="hover:text-indigo-400">设置</a>
+      <a href="/settings/prompts" class="hover:text-indigo-400">提示词</a>
+      <a href="/settings/style-import" class="hover:text-indigo-400">风格导入</a>
+    </div>
+  </div>
+</nav>
+<main class="max-w-7xl mx-auto p-6">
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

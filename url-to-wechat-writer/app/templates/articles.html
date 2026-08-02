@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}文章库{% endblock %}
+{% block content %}
+<h2 class="text-xl font-bold mb-4">文章库</h2>
+
+<div class="bg-gray-800 rounded p-4 mb-6">
+  <h3 class="font-medium mb-2 text-sm">导入本地文章目录</h3>
+  <form hx-post="/articles/import" hx-push-url="false" class="flex gap-2">
+    <input type="text" name="directory_path" placeholder="/path/to/articles"
+      class="flex-1 bg-gray-900 border border-gray-600 rounded px-3 py-2 text-sm">
+    <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 px-4 py-1 rounded text-sm">导入</button>
+  </form>
+  <p class="text-xs text-gray-500 mt-1">支持 .md / .txt / .html 文件，导入时会自动按类型分类（GitHub 仓库推荐 / 技术分享 / 实战排坑 / 安全预警 / 热点资讯）</p>
+</div>
+
+<div class="flex items-center gap-3 mb-4">
+  <div id="import-status" class="text-sm"></div>
+  <button onclick="reclassify()" class="bg-purple-600 hover:bg-purple-500 px-3 py-1 rounded text-xs">重新分类所有文章</button>
+  <select id="category-filter" onchange="loadArticles()" class="bg-gray-800 border border-gray-600 rounded px-2 py-1 text-xs">
+    <option value="">全部分类</option>
+    <option value="github_repo">GitHub 仓库推荐</option>
+    <option value="tech_share">技术分享</option>
+    <option value="practical_tips">实战排坑</option>
+    <option value="security">安全预警</option>
+    <option value="hot_news">热点资讯</option>
+  </select>
+</div>
+
+<table class="w-full text-sm">
+  <thead class="border-b border-gray-700">
+    <tr>
+      <th class="text-left py-2">#</th>
+      <th class="text-left py-2">标题</th>
+      <th class="text-left py-2">分类</th>
+      <th class="text-left py-2">路径</th>
+      <th class="text-left py-2">评分</th>
+      <th class="text-left py-2">创建时间</th>
+    </tr>
+  </thead>
+  <tbody id="articles-table">
+    {% for article in articles %}
+    <tr class="border-b border-gray-800">
+      <td class="py-2">{{ article.id }}</td>
+      <td class="py-2">{{ article.title }}</td>
+      <td class="py-2">
+        {% if article.category %}<span class="text-xs bg-indigo-900 px-1.5 py-0.5 rounded">{{ article.category }}</span>{% endif %}
+      </td>
+      <td class="py-2 max-w-xs truncate text-gray-400">{{ article.file_path or "-" }}</td>
+      <td class="py-2">{{ article.score }}</td>
+      <td class="py-2 text-gray-400">{{ article.created_at | local_time }}</td>
+    </tr>
+    {% endfor %}
+    {% if not articles %}
+    <tr><td colspan="6" class="py-6 text-center text-gray-500">暂无文章，点击上方导入</td></tr>
+    {% endif %}
+  </tbody>
+</table>
+
+<script>
+function categoryBadge(c) {
+  if (!c) return '';
+  return `<span class="text-xs bg-indigo-900 px-1.5 py-0.5 rounded">${c}</span>`;
+}
+
+function loadArticles() {
+  const category = document.getElementById('category-filter').value;
+  const url = '/api/articles' + (category ? '?category=' + encodeURIComponent(category) : '');
+  fetch(url).then(r => r.json()).then(articles => {
+    const tbody = document.getElementById('articles-table');
+    if (articles.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-gray-500">该分类下暂无文章</td></tr>';
+      return;
+    }
+    tbody.innerHTML = articles.map(a => `
+      <tr class="border-b border-gray-800">
+        <td class="py-2">${a.id}</td>
+        <td class="py-2">${a.title}</td>
+        <td class="py-2">${categoryBadge(a.category)}</td>
+        <td class="py-2 max-w-xs truncate text-gray-400">${a.file_path || '-'}</td>
+        <td class="py-2">${a.score}</td>
+        <td class="py-2 text-gray-400">${new Date(a.created_at).toLocaleString('zh-CN', {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit'})}</td>
+      </tr>`).join('');
+  });
+}
+
+async function reclassify() {
+  if (!confirm('将对所有文章重新分类并重建风格索引，可能耗时较长。继续？')) return;
+  const status = document.getElementById('import-status');
+  status.innerHTML = '<span class="text-amber-400">正在重新分类...</span>';
+  const res = await fetch('/api/articles/reclassify', { method: 'POST' });
+  const json = await res.json();
+  if (json.ok === false) { status.innerHTML = `<span class="text-red-400">${json.error}</span>`; return; }
+  const counts = Object.entries(json.counts || {}).map(([c, n]) => `${c}: ${n}`).join('，');
+  status.innerHTML = `<span class="text-green-400">分类完成（共 ${json.classified} 篇）：${counts}</span>`;
+  loadArticles();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('imported')) {
+    document.getElementById('import-status').innerHTML = `<span class="text-green-400 text-sm">成功导入 ${params.get('imported')} 篇文章</span>`;
+  }
+  if (params.get('error')) {
+    document.getElementById('import-status').innerHTML = `<span class="text-red-400 text-sm">${params.get('error')}</span>`;
+  }
+});
+</script>
+{% endblock %}

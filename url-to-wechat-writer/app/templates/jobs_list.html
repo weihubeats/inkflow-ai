@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}任务列表{% endblock %}
+{% block content %}
+<h2 class="text-xl font-bold mb-4">任务列表</h2>
+
+<table class="w-full text-sm">
+  <thead class="border-b border-gray-700">
+    <tr>
+      <th class="text-left py-2">#</th>
+      <th class="text-left py-2">URL</th>
+      <th class="text-left py-2">类型</th>
+      <th class="text-left py-2">状态</th>
+      <th class="text-left py-2">步骤</th>
+      <th class="text-left py-2">优先级</th>
+      <th class="text-left py-2">评分</th>
+      <th class="text-left py-2">创建时间</th>
+      <th class="text-left py-2"></th>
+    </tr>
+  </thead>
+  <tbody id="jobs-table">
+    {% for job in jobs %}
+    <tr class="border-b border-gray-800 hover:bg-gray-800">
+      <td class="py-2">{{ job.id }}</td>
+      <td class="py-2 max-w-xs truncate">{{ job.source.url if job.source else "" }}</td>
+      <td class="py-2"><span class="px-2 py-0.5 bg-gray-700 rounded text-xs">{{ job.source.source_type if job.source else "" }}</span></td>
+      <td class="py-2">
+        <span class="px-2 py-0.5 rounded text-xs {% if job.status == 'done' %}bg-green-700{% elif job.status == 'failed' %}bg-red-700{% elif job.status == 'processing' %}bg-yellow-700{% elif job.status == 'cancelled' %}bg-gray-600{% else %}bg-gray-700{% endif %}">
+          {{ job.status }}
+        </span>
+      </td>
+      <td class="py-2 text-gray-400">{{ job.priority if job.priority else "-" }}</td>
+      <td class="py-2">{{ job.rating if job.rating else "-" }}</td>
+      <td class="py-2 text-gray-400">{{ job.created_at | local_time }}</td>
+      <td class="py-2"><a href="/jobs/{{ job.id }}" class="text-indigo-400 hover:text-indigo-300">查看</a></td>
+    </tr>
+    {% endfor %}
+    {% if not jobs %}
+    <tr><td colspan="8" class="py-6 text-center text-gray-500">暂无任务，去首页提交一个 URL</td></tr>
+    {% endif %}
+  </tbody>
+</table>
+
+<script>
+function loadJobs() {
+  fetch('/api/jobs').then(r => r.json()).then(jobs => {
+    const tbody = document.getElementById('jobs-table');
+    if (jobs.length === 0) return;
+    tbody.innerHTML = jobs.map(j => `
+      <tr class="border-b border-gray-800 hover:bg-gray-800">
+        <td class="py-2">${j.id}</td>
+        <td class="py-2 max-w-xs truncate">${j.url}</td>
+        <td class="py-2"><span class="px-2 py-0.5 bg-gray-700 rounded text-xs">${j.source_type}</span></td>
+        <td class="py-2"><span class="px-2 py-0.5 rounded text-xs ${j.status==='done'?'bg-green-700':j.status==='failed'?'bg-red-700':j.status==='processing'?'bg-yellow-700':j.status==='cancelled'?'bg-gray-600':'bg-gray-700'}">${j.status}</span></td>
+        <td class="py-2 text-xs text-gray-400">${(j.progress && j.progress.label) || '-'}</td>
+        <td class="py-2 text-gray-400">${j.priority || '-'}</td>
+        <td class="py-2">${j.rating || '-'}</td>
+        <td class="py-2 text-gray-400">${new Date(j.created_at).toLocaleString('zh-CN', {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit'})}</td>
+        <td class="py-2 whitespace-nowrap">
+          <a href="/jobs/${j.id}" class="text-indigo-400">查看</a>
+          <button onclick="deleteJob(${j.id})" class="ml-3 text-red-400 hover:text-red-300" title="删除任务">删除</button>
+        </td>
+      </tr>`).join('');
+  });
+}
+
+async function deleteJob(id) {
+  if (!confirm(`确定删除任务 #${id}？将删除该任务的标题、版本和反馈记录`)) return;
+  const res = await fetch(`/api/jobs/${id}`, { method: 'DELETE' });
+  const data = await res.json();
+  if (data.ok === false) { alert(data.error || '删除失败'); return; }
+  loadJobs();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadJobs();
+  // 每 5 秒轮询一次，保持状态与详情页一致
+  setInterval(loadJobs, 5000);
+});
+</script>
+{% endblock %}
