@@ -94,7 +94,7 @@ def test_regenerate_job_runs_full_pipeline(session, monkeypatch):
     assert job.status == JobStatus.done.value
     assert job.article_markdown is not None
     assert job.article_markdown != old_markdown
-    assert len(job.sections_json) >= 4
+    assert len(job.sections_json) == 1
     assert job.progress_json.get("step") == "done"
     titles = session.exec(select(TitleCandidate).where(TitleCandidate.job_id == job.id)).all()
     assert len(titles) >= 10

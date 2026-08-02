@@ -85,9 +85,14 @@ def markdown_to_wechat_html(markdown_text: str) -> str:
     def inline_md(text: str) -> str:
         text = html.escape(text)
         text = re.sub(r"`([^`]+)`", r'<code style="background:#f1f5f9;padding:1px 4px;border-radius:3px;">\1</code>', text)
+        text = re.sub(
+            r"!\[([^\]]*)\]\(([^)\s]+)\)",
+            r'<img src="\2" alt="\1" style="max-width:100%;margin:12px 0;border-radius:6px;"/>',
+            text,
+        )
         text = re.sub(r"\*\*(.+?)\*\*", r'<strong>\1</strong>', text)
         text = re.sub(r"\*(.+?)\*", r'<em>\1</em>', text)
-        text = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<a href="\2" style="color:#6366f1;">\1</a>', text)
+        text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", r'<a href="\2" style="color:#6366f1;">\1</a>', text)
         return text
 
     for line in lines:
@@ -123,6 +128,8 @@ def markdown_to_wechat_html(markdown_text: str) -> str:
             html_parts.append(f"<h2 style='font-size:17px;margin:20px 0 10px;font-weight:600;'>{inline_md(stripped[3:])}</h2>")
         elif stripped.startswith("### "):
             html_parts.append(f"<h3 style='font-size:15px;margin:16px 0 8px;font-weight:600;'>{inline_md(stripped[4:])}</h3>")
+        elif stripped.startswith("!"):
+            html_parts.append(f"<div style='text-align:center;'>{inline_md(stripped)}</div>")
         elif stripped.startswith("- "):
             html_parts.append(f"<p style='margin:6px 0;'>• {inline_md(stripped[2:])}</p>")
         elif re.match(r"^\d+\. ", stripped):

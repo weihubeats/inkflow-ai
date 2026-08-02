@@ -2,41 +2,54 @@
 {% block title %}提示词管理{% endblock %}
 {% block content %}
 <h2 class="text-xl font-bold mb-4">提示词管理</h2>
-<p class="text-sm text-gray-400 mb-4">模板按「文章类型」分组。生成文章时先识别素材分类，优先使用该分类的模板；没有分类模板时回退到「全局」模板，再回退到 <code class="text-xs bg-gray-800 px-1 rounded">app/prompts/*.j2</code> 文件默认值。</p>
+<p class="text-sm text-gray-400 mb-4">模板按「来源类型 + 文章类型」分组。生成时优先使用「来源类型」匹配的模板（如 GitHub 链接），其次「文章类型」，再回退到「全局」，最后回退到 <code class="text-xs bg-gray-800 px-1 rounded">app/prompts/*.j2</code> 文件默认值。来源类型维度（GitHub 链接等）只对该来源生效。</p>
 
+{% set source_order = ["", "github", "blog", "twitter"] %}
 {% set cat_order = ["", "github_repo", "tech_share", "practical_tips", "security", "hot_news"] %}
 
 <div class="flex gap-6">
   <div class="flex-1">
-    {% for name, cats in grouped.items() %}
+    {% for name, st_cats in grouped.items() %}
     <div class="mb-6">
       <h3 class="font-medium mb-2 text-sm text-indigo-300">{{ name }}</h3>
-      <div class="space-y-2">
-        {% for cat in cat_order if cat in cats %}
+      <div class="space-y-3">
+        {% for st in source_order if st in st_cats %}
         <div class="bg-gray-800 rounded p-2">
           <div class="flex items-center gap-2 mb-1">
-            <span class="text-xs px-1.5 py-0.5 rounded {% if cat %}bg-indigo-900{% else %}bg-gray-700{% endif %}">
-              {{ category_label(cat) }}
+            <span class="text-xs px-1.5 py-0.5 rounded {% if st %}bg-purple-900{% else %}bg-gray-700{% endif %}">
+              {{ source_type_label(st) }}
             </span>
-            <span class="text-xs text-gray-500 flex-1">共 {{ cats[cat]|length }} 个版本</span>
+            <span class="text-xs text-gray-500">来源类型维度</span>
           </div>
-          <div class="space-y-1">
-            {% for t in cats[cat] %}
-            <div class="flex items-center gap-2">
-              <span class="text-sm">v{{ t.version }}</span>
-              {% if t.active %}<span class="text-xs bg-green-700 px-1.5 py-0.5 rounded">启用中</span>{% endif %}
-              <span class="text-xs text-gray-500 flex-1">{{ t.created_at|local_time }}</span>
-              {% if not t.active %}
-              <button onclick="activatePrompt({{ t.id }})" class="text-xs bg-green-700 hover:bg-green-600 px-2 py-0.5 rounded">启用</button>
-              {% endif %}
-              <button onclick="toggleEditor({{ t.id }})" class="text-xs bg-indigo-600 hover:bg-indigo-500 px-2 py-0.5 rounded">编辑</button>
-              <button onclick="deletePrompt({{ t.id }})" class="text-xs bg-gray-700 hover:bg-red-700 px-2 py-0.5 rounded">删除</button>
-            </div>
-            <div id="editor-{{ t.id }}" class="hidden mt-1">
-              <textarea id="content-{{ t.id }}" rows="10" class="w-full bg-gray-900 border border-gray-600 rounded px-2 py-1 text-xs font-mono">{{ t.content }}</textarea>
-              <div class="mt-1 flex gap-2">
-                <button onclick="savePrompt({{ t.id }})" class="bg-indigo-600 hover:bg-indigo-500 px-3 py-1 rounded text-xs">保存</button>
-                <button onclick="restoreFromFile('{{ t.name }}', {{ t.id }})" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-xs">恢复为文件默认值</button>
+          <div class="space-y-2">
+            {% for cat in cat_order if cat in st_cats[st] %}
+            <div class="bg-gray-900 rounded p-2">
+              <div class="flex items-center gap-2 mb-1">
+                <span class="text-xs px-1.5 py-0.5 rounded {% if cat %}bg-indigo-900{% else %}bg-gray-700{% endif %}">
+                  {{ category_label(cat) }}
+                </span>
+                <span class="text-xs text-gray-500 flex-1">共 {{ st_cats[st][cat]|length }} 个版本</span>
+              </div>
+              <div class="space-y-1">
+                {% for t in st_cats[st][cat] %}
+                <div class="flex items-center gap-2">
+                  <span class="text-sm">v{{ t.version }}</span>
+                  {% if t.active %}<span class="text-xs bg-green-700 px-1.5 py-0.5 rounded">启用中</span>{% endif %}
+                  <span class="text-xs text-gray-500 flex-1">{{ t.created_at|local_time }}</span>
+                  {% if not t.active %}
+                  <button onclick="activatePrompt({{ t.id }})" class="text-xs bg-green-700 hover:bg-green-600 px-2 py-0.5 rounded">启用</button>
+                  {% endif %}
+                  <button onclick="toggleEditor({{ t.id }})" class="text-xs bg-indigo-600 hover:bg-indigo-500 px-2 py-0.5 rounded">编辑</button>
+                  <button onclick="deletePrompt({{ t.id }})" class="text-xs bg-gray-700 hover:bg-red-700 px-2 py-0.5 rounded">删除</button>
+                </div>
+                <div id="editor-{{ t.id }}" class="hidden mt-1">
+                  <textarea id="content-{{ t.id }}" rows="10" class="w-full bg-gray-900 border border-gray-600 rounded px-2 py-1 text-xs font-mono">{{ t.content }}</textarea>
+                  <div class="mt-1 flex gap-2">
+                    <button onclick="savePrompt({{ t.id }})" class="bg-indigo-600 hover:bg-indigo-500 px-3 py-1 rounded text-xs">保存</button>
+                    <button onclick="restoreFromFile('{{ t.name }}', {{ t.id }})" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-xs">恢复为文件默认值</button>
+                  </div>
+                </div>
+                {% endfor %}
               </div>
             </div>
             {% endfor %}
@@ -56,6 +69,12 @@
     <div class="bg-gray-800 rounded p-3">
       <label class="text-xs text-gray-400">模板名称</label>
       <input id="new-name" type="text" placeholder="如 section" class="w-full mt-1 bg-gray-900 border border-gray-600 rounded px-2 py-1 text-xs mb-2">
+      <label class="text-xs text-gray-400">来源类型（该提示词只对此来源生效）</label>
+      <select id="new-source-type" class="w-full mt-1 bg-gray-900 border border-gray-600 rounded px-2 py-1 text-xs mb-2">
+        {% for st in source_order %}
+        <option value="{{ st }}">{{ source_type_label(st) }}</option>
+        {% endfor %}
+      </select>
       <label class="text-xs text-gray-400">所属分类</label>
       <select id="new-category" class="w-full mt-1 bg-gray-900 border border-gray-600 rounded px-2 py-1 text-xs mb-2">
         {% for cat in cat_order %}
@@ -88,10 +107,11 @@ function toggleEditor(id) {
 
 async function createPrompt() {
   const name = document.getElementById('new-name').value.trim();
+  const source_type = document.getElementById('new-source-type').value;
   const category = document.getElementById('new-category').value;
   const content = document.getElementById('new-content').value.trim();
   if (!name || !content) return alert('名称和内容不能为空');
-  await post('/api/prompts', new URLSearchParams({ name, content, category }));
+  await post('/api/prompts', new URLSearchParams({ name, content, category, source_type }));
   reload();
 }
 

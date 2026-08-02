@@ -2,16 +2,21 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import JSONResponse
-from sqlmodel import Session, select, col
+from sqlmodel import Session, col, select
 
 from app.api.deps import get_db
 from app.models import PromptTemplate
-from app.services.style_service import category_label, CATEGORY_LABELS
+from app.services.style_service import (
+    CATEGORY_LABELS,
+    SOURCE_TYPE_LABELS,
+    category_label,
+    source_type_label,
+)
 
 router = APIRouter()
 
 PROMPTS_DIR = Path("app/prompts")
-PROMPT_NAMES = ["understand", "outline", "section", "titles", "rewrite", "style_rules", "classify", "style_import"]
+PROMPT_NAMES = ["understand", "outline", "article", "section", "titles", "rewrite", "style_rules", "classify", "style_import"]
 
 
 def _to_dict(t: PromptTemplate) -> dict:
@@ -23,6 +28,7 @@ def _to_dict(t: PromptTemplate) -> dict:
         "active": t.active,
         "score": t.score,
         "category": t.category,
+        "source_type": t.source_type,
         "created_at": t.created_at.isoformat(),
     }
 
@@ -44,21 +50,19 @@ def list_default_files():
 
 
 @router.post("/api/prompts")
-def create_prompt(name: str = Form(...), content: str = Form(...), category: str = Form(""), session: Session = Depends(get_db)):
+def create_prompt(name: str = Form(...), content: str = Form(...), category: str = Form(""), source_type: str = Form(""), session: Session = Depends(get_db)):
     name = name.strip()
     content = content.strip()
     category = category.strip() or None
+    source_type = source_type.strip() or None
     if not name or not content:
         return JSONResponse({"ok": False, "error": "名称和内容不能为空"}, status_code=400)
     others = session.exec(
         select(PromptTemplate).where(PromptTemplate.name == name)
     ).all()
-    if category:
-        same_cat = [t for t in others if (t.category or None) == category]
-        version = max((t.version for t in same_cat), default=0) + 1
-    else:
-        version = max((t.version for t in others), default=0) + 1
-    t = PromptTemplate(name=name, version=version, content=content, active=False, category=category)
+    same_dim = [t for t in others if (t.category or None) == category and (t.source_type or None) == source_type]
+    version = max((t.version for t in same_dim), default=0) + 1
+    t = PromptTemplate(name=name, version=version, content=content, active=False, category=category, source_type=source_type)
     session.add(t)
     session.commit()
     session.refresh(t)
@@ -85,15 +89,15 @@ def activate_prompt(prompt_id: int, session: Session = Depends(get_db)):
     t = session.get(PromptTemplate, prompt_id)
     if not t:
         return JSONResponse({"ok": False, "error": "模板不存在"}, status_code=404)
-    # Only deactivate templates of the same name AND same category
+    # Only deactivate templates of the same name, category AND source_type
     for other in session.exec(select(PromptTemplate).where(PromptTemplate.name == t.name)).all():
-        if (other.category or None) == (t.category or None):
+        if (other.category or None) == (t.category or None) and (other.source_type or None) == (t.source_type or None):
             other.active = False
             session.add(other)
     t.active = True
     session.add(t)
     session.commit()
-    return {"ok": True, "id": t.id, "name": t.name, "category": t.category, "active": True}
+    return {"ok": True, "id": t.id, "name": t.name, "category": t.category, "source_type": t.source_type, "active": True}
 
 
 @router.post("/api/prompts/{prompt_id}/delete")
@@ -118,12 +122,14 @@ def prompts_page(request: Request, session: Session = Depends(get_db)):
     templates_env.filters["local_time"] = format_local
     templates = session.exec(select(PromptTemplate).order_by(col(PromptTemplate.name), col(PromptTemplate.version))).all()
 
-    # Group by (name, category): name -> category -> [versions]
-    grouped: dict[str, dict[str, list[PromptTemplate]]] = {}
+    # Group by name -> source_type -> category -> [versions]
+    grouped: dict[str, dict[str, dict[str, list[PromptTemplate]]]] = {}
     for t in templates:
+        st_key = t.source_type or ""
         cat_key = t.category or ""
-        grouped.setdefault(t.name, {}).setdefault(cat_key, []).append(t)
+        grouped.setdefault(t.name, {}).setdefault(st_key, {}).setdefault(cat_key, []).append(t)
     html = templates_env.get_template("prompts.html").render(
         grouped=grouped, category_label=category_label, category_labels=CATEGORY_LABELS,
+        source_type_label=source_type_label, source_type_labels=SOURCE_TYPE_LABELS,
     )
     return HTMLResponse(html)

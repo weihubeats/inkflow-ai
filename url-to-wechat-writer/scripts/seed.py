@@ -5,7 +5,7 @@ from app.database import get_session
 from app.models import StyleRule, PromptTemplate
 
 PROMPTS_DIR = Path("app/prompts")
-PROMPT_NAMES = ["understand", "outline", "section", "titles", "rewrite", "style_rules", "classify", "style_import"]
+PROMPT_NAMES = ["understand", "outline", "article", "section", "titles", "rewrite", "style_rules", "classify", "style_import"]
 
 
 def seed():
@@ -38,6 +38,38 @@ def seed():
                 active=True,
             ))
             existing_names.add(name)
+
+    # Seed source_type='github' dimension for outline/section/article: only for
+    # GitHub sources, so GitHub 链接的文章能用到专属的提示词。
+    # 没有启用的 github 模板时才创建。
+    for name in ("outline", "section", "article"):
+        file_path = PROMPTS_DIR / f"{name}.j2"
+        if not file_path.exists():
+            continue
+        active_gh = session.exec(
+            select(PromptTemplate).where(
+                PromptTemplate.name == name,
+                PromptTemplate.source_type == "github",
+                PromptTemplate.active == True,
+            )
+        ).first()
+        if active_gh:
+            continue
+        others = session.exec(
+            select(PromptTemplate).where(PromptTemplate.name == name)
+        ).all()
+        same_dim = [t for t in others if (t.source_type or None) == "github" and (t.category or None) == ""]
+        version = max((t.version for t in same_dim), default=0) + 1
+        session.add(PromptTemplate(
+            name=name,
+            version=version,
+            content=file_path.read_text(encoding="utf-8"),
+            active=True,
+            source_type="github",
+        ))
+        for t in same_dim:
+            t.active = False
+            session.add(t)
 
     session.commit()
     print(f"Seeded {len(defaults)} style rules, {len(PROMPT_NAMES)} prompt templates")

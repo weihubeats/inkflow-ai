@@ -16,6 +16,7 @@ from app.models import (
     VersionType,
 )
 from app.services.fetcher import FetchResult, get_fetcher
+from app.services.image_service import download_images
 from app.services.llm import get_llm_provider, load_json_from_llm
 from app.services.parser import parse_source, parsed_to_model
 from app.services.style_service import StyleService, category_label
@@ -31,6 +32,7 @@ JOB_STEPS = [
     ("queued", "排队等待", 0),
     ("fetching", "正在抓取文章", 15),
     ("parsing", "正在解析文章", 22),
+    ("images", "正在下载图片", 30),
     ("understanding", "正在理解文章", 35),
     ("outlining", "正在生成大纲", 50),
     ("writing", "正在生成正文", 68),
@@ -74,32 +76,60 @@ class _Cancelled(Exception):
     """Raised internally when a job is cancelled mid-processing."""
 
 
-def _resolve_template(name: str, category: str | None = None) -> tuple[str, "JinjaTemplate"]:
-    """Resolve the prompt template for (name, category) to (label, template).
+def _resolve_template(name: str, category: str | None = None, source_type: str | None = None) -> tuple[str, "JinjaTemplate"]:
+    """Resolve the prompt template for (name, category, source_type) to (label, template).
 
-    Priority: active DB template for that category -> active global DB template
-    (category empty) -> the .j2 file fallback. The label describes which template
-    is actually used, e.g. ``section v2（技术分享）``."""
+    Priority: active DB template matching (name, category, source_type) ->
+    (name, source_type) -> (name, category) -> active global DB template
+    (both empty) -> the .j2 file fallback. The label describes which template
+    is actually used, e.g. ``section v1（GitHub 链接）``."""
     from jinja2 import Template as JinjaTemplate
     from sqlmodel import select as _select
 
     from app.database import get_session
     from app.models import PromptTemplate
+    from app.services.style_service import source_type_label
 
     db_name = name.removesuffix(".j2")
 
     def _to_template(tpl: PromptTemplate) -> tuple[str, JinjaTemplate]:
-        label = f"{tpl.name} v{tpl.version}（{category_label(tpl.category)}）"
+        if tpl.source_type or tpl.category:
+            label = f"{tpl.name} v{tpl.version}（{source_type_label(tpl.source_type)} · {category_label(tpl.category)}）"
+        else:
+            label = f"{tpl.name} v{tpl.version}（全局）"
         return label, JinjaTemplate(tpl.content, trim_blocks=True, lstrip_blocks=True)
 
     session = get_session()
     try:
+        if category and source_type:
+            tpl = session.exec(
+                _select(PromptTemplate).where(
+                    PromptTemplate.name == db_name,
+                    PromptTemplate.active == True,
+                    PromptTemplate.category == category,
+                    PromptTemplate.source_type == source_type,
+                )
+            ).first()
+            if tpl and tpl.content.strip():
+                return _to_template(tpl)
+        if source_type:
+            tpl = session.exec(
+                _select(PromptTemplate).where(
+                    PromptTemplate.name == db_name,
+                    PromptTemplate.active == True,
+                    PromptTemplate.source_type == source_type,
+                    (PromptTemplate.category.is_(None) | (PromptTemplate.category == "")),
+                )
+            ).first()
+            if tpl and tpl.content.strip():
+                return _to_template(tpl)
         if category:
             tpl = session.exec(
                 _select(PromptTemplate).where(
                     PromptTemplate.name == db_name,
                     PromptTemplate.active == True,
                     PromptTemplate.category == category,
+                    (PromptTemplate.source_type.is_(None) | (PromptTemplate.source_type == "")),
                 )
             ).first()
             if tpl and tpl.content.strip():
@@ -109,6 +139,7 @@ def _resolve_template(name: str, category: str | None = None) -> tuple[str, "Jin
                 PromptTemplate.name == db_name,
                 PromptTemplate.active == True,
                 (PromptTemplate.category.is_(None) | (PromptTemplate.category == "")),
+                (PromptTemplate.source_type.is_(None) | (PromptTemplate.source_type == "")),
             )
         ).first()
         if tpl and tpl.content.strip():
@@ -132,10 +163,10 @@ class GeneratorService:
         self.prompt_log: dict[str, str] = {}
         self.rendered_log: dict[str, str] = {}
 
-    def _load(self, name: str, category: str | None = None):
+    def _load(self, name: str, category: str | None = None, source_type: str | None = None):
         """Load a prompt template for the current job and record which template
-        was actually used (category-specific / global / file default)."""
-        label, tpl = _resolve_template(name, category)
+        was actually used (source-specific / category-specific / global / file default)."""
+        label, tpl = _resolve_template(name, category, source_type)
         self.prompt_log[name] = label
         return tpl
 
@@ -169,6 +200,7 @@ class GeneratorService:
                     return
 
                 source = session.get(Source, job.source_id)
+                source_url = source.url
                 needs_fetch = source.fetch_status != FetchStatus.fetched.value
                 update_job_progress(job_id, "fetching" if needs_fetch else "parsing")
                 if needs_fetch:
@@ -198,8 +230,13 @@ class GeneratorService:
                 session.add(parsed_model)
                 session.commit()
 
+                update_job_progress(job_id, "images", "下载图片中")
+                job_images = self._download_job_images(parsed, job_id)
+                if job_images:
+                    job.images_json = [{"url": im["url"], "file_path": im["file_path"], "web_path": im["web_path"]} for im in job_images]
+
                 update_job_progress(job_id, "understanding")
-                summary_text, key_points, key_data, angle, category = self._understand(parsed, job.user_requirements)
+                summary_text, key_points, key_data, angle, category = self._understand(parsed, job.user_requirements, source_type=source.source_type)
                 job.understand_json = {
                     "summary": summary_text, "key_points": key_points, "key_data": key_data,
                     "angle": angle, "category": category,
@@ -215,9 +252,9 @@ class GeneratorService:
                     sections_content = self._generate_faithful(parsed, job_id=job_id)
                 else:
                     update_job_progress(job_id, "outlining")
-                    sections = self._outline(parsed.title, summary_text, key_points, style_context, job.user_requirements, category=category, source_content=parsed.plain_text)
-                    update_job_progress(job_id, "writing", f"共 {len(sections)} 个段落")
-                    sections_content = self._generate_sections(parsed.title, summary_text, key_points, sections, style_context, job.user_requirements, category=category, job_id=job_id, source_content=parsed.plain_text, key_data=key_data)
+                    sections = self._outline(parsed.title, summary_text, key_points, style_context, job.user_requirements, category=category, source_content=parsed.plain_text, source_url=source_url, source_type=source.source_type)
+                    update_job_progress(job_id, "writing", "整篇生成中")
+                    sections_content = self._generate_article(parsed.title, summary_text, key_points, angle, sections, style_context, job.user_requirements, category=category, source_content=parsed.plain_text, key_data=key_data, source_url=source_url, source_type=source.source_type)
                 update_job_progress(job_id, "titling")
                 titles = self._generate_titles(summary_text, angle, style_context, job.user_requirements, category=category)
 
@@ -229,7 +266,12 @@ class GeneratorService:
 
                 job.prompts_used_json = {"category": category or "", "prompts": dict(self.prompt_log), "rendered_prompts": dict(self.rendered_log)}
                 job.sections_json = sections_content
-                article_md = self._assemble_article(sections_content, with_heading=(job.generation_mode or "creative") != "faithful")
+                if (job.generation_mode or "creative") == "faithful":
+                    article_md = self._assemble_article(sections_content, with_heading=False, images=job_images or None)
+                else:
+                    article_md = self._insert_images_after_intro(sections_content[0]["content"], job_images or [])
+                    article_md = self._normalize_article(article_md)
+                article_md = self._ensure_source_link(article_md, source_url)
                 job.article_markdown = article_md
                 job.article_html = markdown_to_wechat_html(article_md)
                 job.summary = summary_text
@@ -240,6 +282,7 @@ class GeneratorService:
                 session.add(job)
                 session.commit()
                 update_job_progress(job_id, "done", "生成完成")
+                self._export_to_disk(job_id, title=parsed.title)
 
         except Exception as e:
                 logger.exception("Job processing failed for job_id=%s", job_id)
@@ -256,6 +299,17 @@ class GeneratorService:
 
         finally:
             session.close()
+
+    @staticmethod
+    def _export_to_disk(job_id: int, title: str | None = None) -> None:
+        """生成完成后自动把最终稿 + 配图导出到本地 Markdown 目录。
+        导出失败不影响任务本身（只记日志）。"""
+        try:
+            from app.services.export_service import export_article
+
+            export_article(job_id, title=title)
+        except Exception as e:
+            logger.warning("Auto export failed for job %s: %s", job_id, e)
 
     def _job_cancelled(self, job_id: int) -> bool:
         """Checkpoint for cancellation: reads job status with a fresh session."""
@@ -279,16 +333,25 @@ class GeneratorService:
         session.commit()
         return result
 
+    def _download_job_images(self, parsed, job_id: int) -> list[dict]:
+        """把素材里的图片下载到 data/images/job_<id>/，返回下载成功的图片列表。"""
+        urls = getattr(parsed, "images", None) or []
+        if not urls:
+            return []
+        from pathlib import Path
+        dest_dir = Path(settings.IMAGE_DIR) / f"job_{job_id}"
+        return download_images(urls, dest_dir)
+
     def _job_source_text_override(self, session: Session, job_id: int) -> str:
         job = session.get(GenerationJob, job_id)
         return job.source_text_override if job and job.source_text_override else None
 
-    def _understand(self, parsed, user_req: str) -> tuple[str, list[str], list, str, str]:
+    def _understand(self, parsed, user_req: str, source_type: str = "blog") -> tuple[str, list[str], list, str, str]:
         from app.services.style_service import ARTICLE_CATEGORIES
 
-        tpl = self._load("understand")
+        tpl = self._load("understand", source_type=source_type)
         prompt = tpl.render(title=parsed.title, content=parsed.plain_text[:8000],
-                            user_requirements=user_req or "无特殊要求", source_type="blog",
+                            user_requirements=user_req or "无特殊要求", source_type=source_type,
                             brand_name=settings.WECHAT_ACCOUNT_NAME)
         self._record_rendered("understand", prompt)
         response = self.llm.complete({"task": "understand", "prompt": prompt, "temperature": 0.7, "expect_json": True})
@@ -302,11 +365,11 @@ class GeneratorService:
         return (data.get("summary", ""), data.get("key_points", []), data.get("key_data", []) or [],
                 data.get("recommended_angle", "技术解读"), category)
 
-    def _outline(self, title: str, summary: str, key_points: list, style_context: str, user_req: str, category: str = "", source_content: str = "") -> list[dict]:
-        tpl = self._load("outline", category or None)
-        prompt = tpl.render(title=title, summary=summary, key_points=key_points, source_type="blog",
+    def _outline(self, title: str, summary: str, key_points: list, style_context: str, user_req: str, category: str = "", source_content: str = "", source_url: str = "", source_type: str = "blog") -> list[dict]:
+        tpl = self._load("outline", category or None, source_type=source_type)
+        prompt = tpl.render(title=title, summary=summary, key_points=key_points, source_type=source_type,
                             user_requirements=user_req or "无特殊要求", style_context=style_context,
-                            source_content=(source_content or "")[:6000],
+                            source_content=(source_content or "")[:6000], source_url=source_url,
                             brand_name=settings.WECHAT_ACCOUNT_NAME)
         self._record_rendered("outline", prompt)
         response = self.llm.complete({"task": "outline", "prompt": prompt, "temperature": 0.7, "expect_json": True})
@@ -362,32 +425,42 @@ class GeneratorService:
         logger.info("Faithful mode: %d chunks translated for job %s", len(parts), job_id)
         return parts
 
-    def _generate_sections(self, title: str, summary: str, key_points: list, sections: list, style_context: str, user_req: str, category: str = "", job_id: int = 0, source_content: str = "", key_data: list | None = None) -> list[dict]:
-        from concurrent.futures import ThreadPoolExecutor
+    def _generate_article(self, title: str, summary: str, key_points: list, angle: str, sections: list, style_context: str, user_req: str, category: str = "", source_content: str = "", key_data: list | None = None, source_url: str = "", source_type: str = "blog") -> list[dict]:
+        """整篇生成：一次性把整篇文章写完（含全部大纲节），从根本上避免
+        分段并行生成导致的跨段重复。结果存成单个 section，供排版复用。"""
+        tpl = self._load("article", category or None, source_type=source_type)
+        prompt = tpl.render(title=title, summary=summary, key_points=key_points, angle=angle,
+                            sections=sections, style_context=style_context,
+                            user_requirements=user_req or "无特殊要求",
+                            source_content=(source_content or "")[:15000], key_data=key_data or [],
+                            source_url=source_url, source_type=source_type,
+                            brand_name=settings.WECHAT_ACCOUNT_NAME)
+        self._record_rendered("article", prompt)
+        try:
+            content = self.llm.complete({"task": "article", "prompt": prompt, "temperature": 0.7, "max_tokens": 8000})
+        except Exception as e:
+            logger.warning("Article generation failed: %s", e)
+            content = "## 开头引入\n\n生成失败，请重试。"
+        content = content.strip()
+        if not content:
+            content = "## 开头引入\n\n生成失败，请重试。"
+        return [{"id": "article-1", "title": "", "content": content}]
 
-        section_tpl = self._load("section", category or None)
-        source_for_prompt = (source_content or "")[:8000]
-
-        def _generate_one(sec: dict) -> dict:
-            if job_id and self._job_cancelled(job_id):
-                raise _Cancelled(job_id)
-            prompt = section_tpl.render(title=title, summary=summary, key_points=key_points,
-                                        section_title=sec.get("title", ""), section_goal=sec.get("goal", ""),
-                                        style_context=style_context, user_requirements=user_req or "无特殊要求",
-                                        source_content=source_for_prompt, key_data=key_data or [],
-                                        brand_name=settings.WECHAT_ACCOUNT_NAME)
-            self._record_rendered("section", prompt)
-            try:
-                content = self.llm.complete({"task": "section", "prompt": prompt, "temperature": 0.7, "max_tokens": 8000})
-            except Exception as e:
-                logger.warning("Section generation failed: %s", e)
-                content = f"## {sec.get('title', '段落')}\n\n生成失败，请重试。"
-            return {"id": sec["id"], "title": sec.get("title", ""), "content": self._clean_section(content, sec.get("title", ""))}
-
-        if len(sections) <= 1:
-            return [_generate_one(sec) for sec in sections]
-        with ThreadPoolExecutor(max_workers=min(len(sections), 4)) as pool:
-            return list(pool.map(_generate_one, sections))
+    @staticmethod
+    def _insert_images_after_intro(md: str, images: list[dict]) -> str:
+        """把素材配图插到文章开头引入节之后（第二个 ## 标题之前）；
+        找不到第二个标题时插到文末。"""
+        if not images:
+            return md
+        img_lines = [f"![配图]({im['web_path']})" for im in images]
+        lines = md.splitlines()
+        heading_count = 0
+        for i, ln in enumerate(lines):
+            if ln.strip().startswith(("## ", "# ")):
+                heading_count += 1
+                if heading_count == 2:
+                    return "\n".join(lines[:i]) + "\n" + "\n".join(img_lines) + "\n" + "\n".join(lines[i:])
+        return md.rstrip() + "\n\n" + "\n".join(img_lines)
 
     @staticmethod
     def _clean_section(content: str, section_title: str) -> str:
@@ -429,20 +502,38 @@ class GeneratorService:
             titles.append({"text": f"补充标题 {len(titles)+1}", "style": "通用", "score": 6.0})
         return titles[:10]
 
-    def _assemble_article(self, sections: list[dict], with_heading: bool = True) -> str:
+    def _assemble_article(self, sections: list[dict], with_heading: bool = True, images: list[dict] | None = None) -> str:
         parts: list[str] = []
-        for sec in sections:
+        for idx, sec in enumerate(sections):
             content = sec.get("content", "")
             title = sec.get("title", "")
             if with_heading and title and not content.lstrip().startswith("#"):
                 parts.append(f"## {title}\n")
             parts.append(content)
+            # 把素材图片贴到开头引入段之后，作为文章配图
+            if images and idx == 0:
+                for im in images:
+                    parts.append(f"![配图]({im['web_path']})")
             parts.append("")
         md = "\n".join(parts)
         return self._normalize_article(md)
 
     _COPYRIGHT_LINE_RE = re.compile(r"(?mi)^\s*(?:©|版权(?:所有|声明|归|维护)|作者[\s:：]*|By\s).*$")
     _SERIES_FRAMING_RE = re.compile(r"(?mi)^(?:这是|本文是|这篇文章是|此为|此篇是).{0,24}(?:系列的第?|系列(?:之|中)?).{0,60}.*$")
+
+    @staticmethod
+    def _ensure_source_link(md: str, source_url: str) -> str:
+        """GitHub 来源的素材，若正文里没出现来源地址，就在结尾补一条项目地址。
+        避免 AI 只写"去 GitHub 看看"而没有真实链接。"""
+        if not source_url or "github.com" not in source_url:
+            return md
+        if source_url in md:
+            return md
+        footer = settings.WECHAT_FOOTER.format(account=settings.WECHAT_ACCOUNT_NAME)
+        link_line = f"\n\n**项目地址**：[{source_url}]({source_url})"
+        if footer in md:
+            return md.replace(footer, f"{link_line}\n\n{footer}")
+        return md.rstrip() + link_line
 
     @staticmethod
     def _normalize_article(md: str) -> str:
@@ -484,7 +575,16 @@ class GeneratorService:
                 sec["content"] = new_content
                 break
         job.sections_json = sections
-        job.article_markdown = self._assemble_article(sections, with_heading=(job.generation_mode or "creative") != "faithful")
+        source = session.get(Source, job.source_id) if job.source_id else None
+        if (job.generation_mode or "creative") == "faithful":
+            article_md = self._assemble_article(sections, with_heading=False, images=job.images_json or None)
+        elif sections and sections[0].get("id") == "article-1":
+            article_md = self._insert_images_after_intro(sections[0].get("content", ""), job.images_json or [])
+            article_md = self._normalize_article(article_md)
+        else:
+            article_md = self._assemble_article(sections, with_heading=True, images=job.images_json or None)
+        article_md = self._ensure_source_link(article_md, source.url if source else "")
+        job.article_markdown = article_md
         job.article_html = markdown_to_wechat_html(job.article_markdown)
         job.prompts_used_json = {
             "category": category,
@@ -504,7 +604,8 @@ class GeneratorService:
         if not job:
             raise ValueError(f"Job {job_id} not found")
         job.final_content = final_content
-        job.selected_title_id = selected_title_id
+        if selected_title_id:
+            job.selected_title_id = selected_title_id
         job.updated_at = utcnow()
         session.add(job)
         if selected_title_id:
@@ -514,6 +615,12 @@ class GeneratorService:
                 session.add(tc)
         session.add(GenerationVersion(job_id=job_id, version_type=VersionType.final.value, content=final_content))
         session.commit()
+        try:
+            from app.services.export_service import export_article
+
+            export_article(job_id)
+        except Exception as e:
+            logger.warning("Auto export failed for job %s after save final: %s", job_id, e)
 
 
 def rewrite_section(job_id: int, section_id: str, instruction: str) -> dict:

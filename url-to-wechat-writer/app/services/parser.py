@@ -1,10 +1,12 @@
 from dataclasses import dataclass, field
 from typing import Optional
+from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 import markdownify
 import re
 from app.models import Source, ParsedContent
 from app.utils import detect_language, strip_html
+from app.services.image_service import extract_image_urls
 
 
 @dataclass
@@ -24,9 +26,40 @@ class ParserError(Exception):
     pass
 
 
+def _parse_blog_from_text(source: Source) -> ParsedResult:
+    """Reader / Medium JSON 等只返回纯文本/Markdown 来源的降级解析。
+    无法拿到 HTML 结构，只能从 Markdown 文本里提取标题、图片、代码块。"""
+    text = (source.raw_text or "").strip()
+    title = ""
+    for ln in text.split("\n"):
+        line = ln.strip()
+        if line.startswith("# "):
+            title = line[2:].strip()
+            break
+    if not title:
+        title = text.split("\n", 1)[0][:60] or "Untitled"
+
+    code_blocks = re.findall(r"```[^\n]*\n([\s\S]*?)```", text)
+    plain_text = "\n".join(line for line in text.split("\n") if line.strip())
+    language = detect_language(plain_text)
+
+    return ParsedResult(
+        title=title,
+        author=None,
+        language=language,
+        plain_text=plain_text,
+        markdown_text=text,
+        images=_extract_images(source),
+        code_blocks=code_blocks,
+    )
+
+
 def _parse_blog(source: Source) -> ParsedResult:
-    if not source.raw_html:
-        raise ParserError("No raw_html available for blog source")
+    if not source.raw_html and not source.raw_text:
+        raise ParserError("No raw_html or raw_text available for blog source")
+
+    if not source.raw_html and source.raw_text:
+        return _parse_blog_from_text(source)
 
     soup = BeautifulSoup(source.raw_html, "lxml")
 
@@ -41,13 +74,6 @@ def _parse_blog(source: Source) -> ParsedResult:
             title = h1.get_text(strip=True)
     if not title:
         title = "Untitled"
-
-    # Extract images
-    images = []
-    for img in soup.find_all("img"):
-        src = img.get("src", "")
-        if src and src not in images:
-            images.append(src)
 
     # Extract code blocks from raw_html
     code_blocks = []
@@ -66,6 +92,8 @@ def _parse_blog(source: Source) -> ParsedResult:
 
     language = detect_language(plain_text)
 
+    images = _extract_images(source)
+
     return ParsedResult(
         title=title,
         author=None,
@@ -75,6 +103,62 @@ def _parse_blog(source: Source) -> ParsedResult:
         images=images,
         code_blocks=code_blocks,
     )
+
+
+def _extract_images(source: Source) -> list[str]:
+    """从原始 HTML 或原始正文中提取图片绝对 URL（两者都取，去重）。
+    GitHub 来源只保留有内容价值的图片（架构图/原理图/截图），
+    丢弃徽章、图标、头像、logo 等装饰性图片。"""
+    urls: list[str] = []
+    base_url = source.url or ""
+    if source.source_type == "github":
+        urls = _extract_github_images(source)
+    else:
+        if source.raw_html:
+            urls += extract_image_urls(source.raw_html, base_url)
+        if source.raw_text:
+            urls += extract_image_urls(source.raw_text, base_url)
+    seen = set()
+    result = []
+    for u in urls:
+        if u not in seen:
+            seen.add(u)
+            result.append(u)
+    return result
+
+
+def _extract_github_images(source: Source) -> list[str]:
+    """    GitHub 来源图片提取：README 多为 Markdown，取 ![](url) 及 alt 文本；
+    徽章/图标/头像/logo/预览图等装饰图按域名/路径/alt 过滤掉。"""
+    from app.services.image_service import (
+        is_junk_github_image,
+        is_junk_github_image_by_alt,
+    )
+
+    base_url = source.url or ""
+    result: list[str] = []
+
+    def _accept(full: str, alt: str) -> bool:
+        if full.lower().startswith(("data:", "blob:")):
+            return False
+        if is_junk_github_image(full):
+            return False
+        if is_junk_github_image_by_alt(alt):
+            return False
+        return True
+
+    if source.raw_html:
+        for src in re.findall(r'<img[^>]+(?:src|data-src)\s*=\s*["\']([^"\']+)["\']', source.raw_html, re.IGNORECASE):
+            full = urljoin(base_url, (src or "").strip().split("?")[0])
+            if full.startswith(("http://", "https://")) and _accept(full, ""):
+                result.append(full)
+    if source.raw_text:
+        for m in re.finditer(r"!\[\s*([^\]]*)\s*\]\(\s*([^)\s]+)\s*\)", source.raw_text):
+            alt, src = m.group(1), m.group(2)
+            full = urljoin(base_url, (src or "").strip().split("?")[0])
+            if full.startswith(("http://", "https://")) and _accept(full, alt):
+                result.append(full)
+    return result
 
 
 def _parse_github(source: Source) -> ParsedResult:
@@ -103,6 +187,7 @@ def _parse_github(source: Source) -> ParsedResult:
         language=language,
         plain_text=content.strip(),
         markdown_text=content.strip(),
+        images=_extract_images(source),
         code_blocks=code_blocks,
         extra=md,
     )

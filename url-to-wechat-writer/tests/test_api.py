@@ -309,9 +309,92 @@ def test_job_select_title(test_client):
     assert resp.status_code == 200
 
 
+def test_select_title_and_save_final_with_form_body(test_client, session, monkeypatch):
+    """htmx/浏览器表单参数在 body，select-title 与 save-final 都要能收到，
+    保存后本地导出文件名应使用选中的标题。"""
+    from pathlib import Path
+
+    from app.models import GenerationJob, TitleCandidate
+
+    monkeypatch.setattr("app.services.job_service.enqueue", lambda *a, **k: None)
+    resp = test_client.post(
+        "/jobs", data={"url": "https://example.com/title-flow"}, follow_redirects=False
+    )
+    job_id = int(resp.headers["location"].rstrip("/").split("/")[-1])
+
+    tc = TitleCandidate(job_id=job_id, text="我要的标题")
+    session.add(tc)
+    session.commit()
+    session.refresh(tc)
+
+    # 选标题：body 表单提交
+    r = test_client.post(
+        f"/jobs/{job_id}/select-title", data={"title_id": str(tc.id)}, follow_redirects=False
+    )
+    assert r.status_code == 303
+
+    job = session.get(GenerationJob, job_id)
+    assert job.selected_title_id == tc.id
+
+    # 保存最终稿：body 表单提交内容 + 标题，本地文件用选中标题命名
+    r2 = test_client.post(
+        f"/jobs/{job_id}/save-final",
+        data={"final_content": "# 我要的标题\n\n正文", "selected_title_id": str(tc.id)},
+        follow_redirects=False,
+    )
+    assert r2.status_code == 303
+
+    session.refresh(job)
+    assert job.final_content == "# 我要的标题\n\n正文"
+    assert job.selected_title_id == tc.id
+    out = Path(job.exported_file_path)
+    assert out.name == "我要的标题.md"
+    assert out.exists()
+
+
+def test_save_final_without_title_keeps_selected_title(test_client, session, monkeypatch):
+    """未勾选新标题时保存最终稿，不应清掉之前选中的标题。"""
+    from pathlib import Path
+
+    from app.models import GenerationJob, TitleCandidate
+
+    monkeypatch.setattr("app.services.job_service.enqueue", lambda *a, **k: None)
+    resp = test_client.post(
+        "/jobs", data={"url": "https://example.com/title-keep"}, follow_redirects=False
+    )
+    job_id = int(resp.headers["location"].rstrip("/").split("/")[-1])
+
+    tc = TitleCandidate(job_id=job_id, text="已选标题")
+    session.add(tc)
+    session.commit()
+    session.refresh(tc)
+
+    test_client.post(
+        f"/jobs/{job_id}/select-title", data={"title_id": str(tc.id)}, follow_redirects=False
+    )
+    job = session.get(GenerationJob, job_id)
+    assert job.selected_title_id == tc.id
+
+    test_client.post(
+        f"/jobs/{job_id}/save-final", data={"final_content": "# 正文"}, follow_redirects=False
+    )
+
+    session.refresh(job)
+    assert job.selected_title_id == tc.id
+    assert job.final_content == "# 正文"
+    assert Path(job.exported_file_path).name == "已选标题.md"
+
+
 def test_markdown_to_html():
     from app.utils import markdown_to_wechat_html
     html = markdown_to_wechat_html("# Hello\n\nSome **bold** text and `code`.\n\n> A quote")
     assert "style=" in html
     assert "<strong>" in html
     assert "<blockquote" in html
+
+
+def test_markdown_to_html_renders_images():
+    from app.utils import markdown_to_wechat_html
+    html = markdown_to_wechat_html("## 开始\n\n![配图](/images/job_1/img_001.png)")
+    assert '<img src="/images/job_1/img_001.png"' in html
+    assert "alt=\"配图\"" in html

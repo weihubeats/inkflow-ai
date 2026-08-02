@@ -85,6 +85,9 @@ def delete_job(job_id: int) -> None:
             raise ValueError(f"Job {job_id} not found")
         source_id = job.source_id
 
+        from app.services.export_service import remove_exported_article
+        remove_exported_article(job)
+
         for model in (TitleCandidate, GenerationVersion, Feedback):
             for row in session.exec(select(model).where(model.job_id == job_id)).all():
                 session.delete(row)

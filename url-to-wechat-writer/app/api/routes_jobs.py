@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, col, select
 
@@ -9,6 +9,7 @@ from app.models import (
     Source,
     TitleCandidate,
 )
+from app.services.export_service import export_article
 from app.services.generator import rewrite_section, save_final_content
 from app.services.job_service import create_job as _create_job
 from app.services.job_service import delete_job, regenerate_job, retry_job
@@ -17,6 +18,16 @@ from app.services.queue import set_job_priority
 from app.utils import to_iso
 
 router = APIRouter()
+
+
+async def _form_or_query(request: Request) -> dict:
+    """htmx/浏览器表单 POST 参数在 body（application/x-www-form-urlencoded），
+    同时兼容把参数放 query string 的调用。"""
+    form = await request.form()
+    params = {k: v for k, v in form.items()}
+    for k, v in request.query_params.items():
+        params.setdefault(k, v)
+    return params
 
 
 def _get_job_and_related(job_id: int, session: Session) -> dict:
@@ -75,6 +86,15 @@ def cancel_job_endpoint(job_id: int):
     return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
 
 
+@router.post("/jobs/{job_id}/export")
+def export_job_endpoint(job_id: int):
+    try:
+        export_article(job_id)
+    except ValueError:
+        pass
+    return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
+
+
 @router.post("/jobs/{job_id}/priority")
 def set_priority_endpoint(job_id: int, priority: int = Form(0)):
     set_job_priority(job_id, priority)
@@ -82,9 +102,14 @@ def set_priority_endpoint(job_id: int, priority: int = Form(0)):
 
 
 @router.post("/jobs/{job_id}/select-title")
-def select_title_endpoint(job_id: int, title_id: int = Query(...), session: Session = Depends(get_db)):
+async def select_title_endpoint(job_id: int, request: Request, session: Session = Depends(get_db)):
+    params = await _form_or_query(request)
+    try:
+        title_id = int(params.get("title_id", 0) or 0)
+    except (TypeError, ValueError):
+        title_id = 0
     job = session.get(GenerationJob, job_id)
-    if job:
+    if job and title_id:
         job.selected_title_id = title_id
         tc = session.get(TitleCandidate, title_id)
         if tc:
@@ -96,10 +121,10 @@ def select_title_endpoint(job_id: int, title_id: int = Query(...), session: Sess
 
 
 @router.post("/jobs/{job_id}/rewrite-section")
-def rewrite_section_endpoint(job_id: int, request: Request):
-    data = request.query_params
-    section_id = data.get("section_id", "")
-    instruction = data.get("instruction", "")
+async def rewrite_section_endpoint(job_id: int, request: Request):
+    params = await _form_or_query(request)
+    section_id = params.get("section_id", "")
+    instruction = params.get("instruction", "")
     if not section_id or not instruction:
         return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
     rewrite_section(job_id, section_id, instruction)
@@ -107,10 +132,10 @@ def rewrite_section_endpoint(job_id: int, request: Request):
 
 
 @router.post("/jobs/{job_id}/save-final")
-def save_final_endpoint(job_id: int, request: Request):
-    data = request.query_params
-    final_content = data.get("final_content", "")
-    selected_title_id = data.get("selected_title_id")
+async def save_final_endpoint(job_id: int, request: Request):
+    params = await _form_or_query(request)
+    final_content = params.get("final_content", "")
+    selected_title_id = params.get("selected_title_id")
     if selected_title_id:
         save_final_content(job_id, final_content, int(selected_title_id))
     else:
@@ -119,14 +144,20 @@ def save_final_endpoint(job_id: int, request: Request):
 
 
 @router.post("/jobs/{job_id}/feedback")
-def feedback_endpoint(job_id: int, request: Request):
+async def feedback_endpoint(job_id: int, request: Request):
     from app.services.feedback_service import save_feedback
-    data = request.query_params
-    rating = int(data.get("rating", 0))
-    comment = data.get("comment", "")
-    final_content = data.get("final_content", "")
-    selected_title_id = int(data.get("selected_title_id", 0)) or None
-    save_feedback(job_id, rating, comment, final_content, selected_title_id)
+    params = await _form_or_query(request)
+    try:
+        rating = int(params.get("rating", 0))
+    except (TypeError, ValueError):
+        rating = 0
+    comment = params.get("comment", "")
+    final_content = params.get("final_content", "")
+    try:
+        selected_title_id = int(params.get("selected_title_id", 0) or 0)
+    except (TypeError, ValueError):
+        selected_title_id = 0
+    save_feedback(job_id, rating, comment, final_content, selected_title_id or None)
     return RedirectResponse(url=f"/jobs/{job_id}", status_code=303)
 
 

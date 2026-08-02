@@ -26,9 +26,20 @@ CATEGORY_LABELS = {
     "hot_news": "热点资讯",
 }
 
+SOURCE_TYPE_LABELS = {
+    "": "全局（所有来源）",
+    "github": "GitHub 链接",
+    "blog": "博客文章",
+    "twitter": "Twitter/X",
+}
+
 
 def category_label(category: str | None) -> str:
     return CATEGORY_LABELS.get(category or "", category or "全局")
+
+
+def source_type_label(source_type: str | None) -> str:
+    return SOURCE_TYPE_LABELS.get(source_type or "", source_type or "全局")
 
 
 # 会逼模型编造素材里没有的数据/权威来源/互动套话的风格规则片段。

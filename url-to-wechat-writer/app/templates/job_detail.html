@@ -13,7 +13,7 @@
       <button type="submit" class="bg-red-600 hover:bg-red-500 px-3 py-1 rounded text-sm">终止任务</button>
     </form>
     {% else %}
-    <form method="post" action="/jobs/{{ job.id }}/regenerate" onsubmit="return confirm('将从同一素材完全重新生成整篇文章（重新理解素材、重新列大纲、重新写段落和标题），当前结果将被清除，历史版本保留。确定继续？');">
+    <form method="post" action="/jobs/{{ job.id }}/regenerate" onsubmit="return confirm('将从同一素材完全重新生成整篇文章（重新理解素材、重新列大纲、重新写整篇文章和标题），当前结果将被清除，历史版本保留。确定继续？');">
       <button type="submit" class="bg-purple-600 hover:bg-purple-500 px-3 py-1 rounded text-sm">完全重新生成</button>
     </form>
     {% endif %}
@@ -67,6 +67,19 @@
 <p class="text-sm mb-2"><strong>文章分类:</strong>
   <span class="text-xs bg-indigo-900 px-1.5 py-0.5 rounded">{{ job_category | category_label }}</span>
 </p>
+{% endif %}
+{% if job.images_json %}
+<details class="border border-gray-700 rounded px-3 py-2 mb-2">
+  <summary class="cursor-pointer text-sm"><span class="text-gray-500">素材图片（自动下载，共 {{ job.images_json|length }} 张）</span></summary>
+  <div class="mt-2 flex flex-wrap gap-2">
+    {% for im in job.images_json %}
+    <figure class="border border-gray-700 rounded p-1">
+      <img src="{{ im.web_path }}" alt="素材图片" class="max-h-40 rounded">
+      <figcaption class="text-xs text-gray-500 mt-1">{{ im.url }}</figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+</details>
 {% endif %}
 {% if (job.prompts_used_json or {}).get('prompts') or (job.prompts_used_json or {}).get('rendered_prompts') %}
 <div class="text-sm text-gray-400 mb-4">
@@ -140,9 +153,9 @@
     <h3 class="font-medium mb-2 text-sm">候选标题</h3>
     <div class="space-y-1">
       {% for t in titles %}
-      <form hx-post="/jobs/{{ job.id }}/select-title" hx-push-url="false" class="block">
+      <form method="post" action="/jobs/{{ job.id }}/select-title" class="block">
         <label class="flex items-center gap-1 cursor-pointer p-1 rounded hover:bg-gray-800 {% if t.selected or job.selected_title_id == t.id %}bg-indigo-900/30{% endif %}">
-          <input type="radio" name="title_id" value="{{ t.id }}" {% if t.selected or job.selected_title_id == t.id %}checked{% endif %}>
+          <input type="radio" name="title_id" value="{{ t.id }}" onchange="this.form.submit()" {% if t.selected or job.selected_title_id == t.id %}checked{% endif %}>
           <div class="flex-1 text-sm">
             <div>{{ t.text }}</div>
             <span class="text-xs text-gray-500">{{ t.style }} · {{ t.score }}</span>
@@ -167,32 +180,17 @@
     <div class="mt-2 flex gap-2">
       <button onclick="copyMarkdown()" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-sm">复制 Markdown</button>
       <button onclick="copyHTML()" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-sm">复制 HTML</button>
-      <form hx-post="/jobs/{{ job.id }}/save-final" hx-target="body">
+      <form method="post" action="/jobs/{{ job.id }}/export" class="inline">
+        <button type="submit" class="bg-teal-600 hover:bg-teal-500 px-3 py-1 rounded text-sm">导出到目录</button>
+      </form>
+      <form method="post" action="/jobs/{{ job.id }}/save-final" onsubmit="saveFinalContent()">
         <input type="hidden" name="final_content" id="save-final-content">
         <input type="hidden" name="selected_title_id" id="save-title-id">
         <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 px-3 py-1 rounded text-sm">保存最终稿</button>
       </form>
     </div>
-
-    {% if job.sections_json %}
-    <div class="mt-4">
-      <h3 class="font-medium mb-2 text-sm">段落（可单独重写）</h3>
-      <div class="space-y-3">
-        {% for sec in job.sections_json %}
-        <div class="bg-gray-800 rounded p-3">
-          <div class="flex justify-between items-start">
-            <strong class="text-sm">{{ sec.title }}</strong>
-            <form hx-post="/jobs/{{ job.id }}/rewrite-section" hx-push-url="false" class="flex gap-1 items-center">
-              <input type="text" name="instruction" placeholder="重写指令..." class="bg-gray-900 border border-gray-600 rounded px-2 py-1 text-xs w-48">
-              <input type="hidden" name="section_id" value="{{ sec.id }}">
-              <button type="submit" class="bg-yellow-600 hover:bg-yellow-500 px-2 py-1 rounded text-xs">重写</button>
-            </form>
-          </div>
-          <div class="text-sm mt-2 whitespace-pre-wrap">{{ sec.content }}</div>
-        </div>
-        {% endfor %}
-      </div>
-    </div>
+    {% if job.exported_file_path %}
+    <p class="mt-2 text-xs text-green-400">已导出：{{ job.exported_file_path }}</p>
     {% endif %}
   </div>
 </div>
@@ -226,6 +224,17 @@
 {% endif %}
 
 <script>
+// 保存最终稿前：把编辑器内容和当前选中的标题同步到表单隐藏字段
+function saveFinalContent() {
+  var edit = document.getElementById('article-edit');
+  var content = document.getElementById('save-final-content');
+  var title = document.getElementById('save-title-id');
+  if (edit && content) content.value = edit.value;
+  if (title) {
+    var checked = document.querySelector('input[name="title_id"]:checked');
+    title.value = checked ? checked.value : '';
+  }
+}
 // 处理步骤流水线（与服务端 JOB_STEPS 保持一致，不含 queued/failed）
 var STEPS = [
   { key: 'fetching', label: '抓取文章', pct: 15 },

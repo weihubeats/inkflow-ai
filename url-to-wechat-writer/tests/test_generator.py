@@ -51,13 +51,15 @@ def test_generator_titles(session):
     assert len(titles) >= 10
 
 
-def test_generator_retrieve_section(session):
+def test_generator_retrieve_article(session):
     source, job = _make_test_data(session)
     GeneratorService().process_job(job.id)
 
     job = session.get(GenerationJob, job.id)
     session.refresh(job)
-    assert len(job.sections_json) >= 4
+    assert len(job.sections_json) == 1
+    assert job.sections_json[0]["id"] == "article-1"
+    assert job.sections_json[0]["content"].startswith("##")
 
 
 def test_clean_section_removes_repeated_title():
@@ -128,8 +130,8 @@ def test_resolve_template_prefers_category_then_global(session):
 
 def test_generator_uses_category_specific_prompt(session):
     source, job = _make_test_data(session)
-    session.add(PromptTemplate(name="section", version=1, content="全局 section 模板", active=True, category=None))
-    session.add(PromptTemplate(name="section", version=2, content="技术分享 section 模板：{{ section_title }}", active=True, category="tech_share"))
+    session.add(PromptTemplate(name="article", version=1, content="全局 article 模板", active=True, category=None))
+    session.add(PromptTemplate(name="article", version=2, content="技术分享 article 模板：{{ title }}", active=True, category="tech_share"))
     session.commit()
 
     GeneratorService().process_job(job.id)
@@ -137,9 +139,25 @@ def test_generator_uses_category_specific_prompt(session):
 
     job = session.get(GenerationJob, job.id)
     prompts_used = (job.prompts_used_json or {}).get("prompts", {})
-    assert "技术分享" in prompts_used.get("section", "")
+    assert "技术分享" in prompts_used.get("article", "")
     assert prompts_used.get("understand", "")
     assert (job.understand_json or {}).get("category") == "tech_share"
+
+
+def test_outline_prompt_uses_real_source_type_for_github(session):
+    source, job = _make_test_data(session)
+    source.source_type = SourceType.github.value
+    session.add(source)
+    session.commit()
+
+    GeneratorService().process_job(job.id)
+
+    session.expire_all()
+    job = session.get(GenerationJob, job.id)
+    rendered = (job.prompts_used_json or {}).get("rendered_prompts", {})
+    assert "来源类型：github" in rendered.get("understand", "")
+    assert "来源类型：github" in rendered.get("outline", "")
+    assert "使用教程" in rendered.get("outline", "")
 
 
 def test_normalize_article_strips_fabricated_copyright_and_adds_brand_footer():
@@ -207,3 +225,24 @@ def test_assemble_injects_section_headings_when_missing():
     assert "## 消费者组" in md
     assert md.count("## 消费者组") == 1
     assert "# 文章草稿" not in md
+
+
+def test_ensure_source_link_appends_github_url_when_missing():
+    md = "## 结尾\n\n去 GitHub 看看就完了\n\n本文由「小奏技术」整理转发，仅供技术学习参考。"
+    out = GeneratorService._ensure_source_link(md, "https://github.com/JuliusBrussee/caveman")
+    assert "https://github.com/JuliusBrussee/caveman" in out
+    assert "项目地址" in out
+    footer = settings.WECHAT_FOOTER.format(account=settings.WECHAT_ACCOUNT_NAME)
+    assert out.rstrip().endswith(footer)
+
+
+def test_ensure_source_link_keeps_existing_link():
+    md = "## 结尾\n\n项目地址：https://github.com/JuliusBrussee/caveman\n\n本文由「小奏技术」整理转发，仅供技术学习参考。"
+    out = GeneratorService._ensure_source_link(md, "https://github.com/JuliusBrussee/caveman")
+    assert out == md
+
+
+def test_ensure_source_link_skips_non_github():
+    md = "## 结尾\n\n结束。"
+    out = GeneratorService._ensure_source_link(md, "https://example.com/post")
+    assert out == md

@@ -28,6 +28,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="URL to WeChat Writer", lifespan=lifespan)
 
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
+app.mount("/images", StaticFiles(directory=str(settings.IMAGE_DIR)), name="images")
 templates = Jinja2Templates(directory="app/templates")
 
 app.include_router(pages_router)

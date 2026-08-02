@@ -102,6 +102,8 @@ class GenerationJob(SQLModel, table=True):
     prompt_template_version: int = Field(default=1)
     prompts_used_json: dict = Field(default_factory=dict, sa_column=Column(JSON))
     progress_json: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    images_json: list = Field(default_factory=list, sa_column=Column(JSON))
+    exported_file_path: Optional[str] = Field(default=None)
     error_message: Optional[str] = Field(default=None)
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
@@ -162,6 +164,7 @@ class PromptTemplate(SQLModel, table=True):
     active: bool = Field(default=False)
     score: float = Field(default=0.0)
     category: Optional[str] = Field(default=None)
+    source_type: Optional[str] = Field(default=None, index=True)
     created_at: datetime = Field(default_factory=utcnow)
 
 

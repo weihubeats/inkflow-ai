@@ -2,6 +2,9 @@ import os
 from pydantic_settings import BaseSettings
 from pathlib import Path
 
+# url-to-wechat-writer 项目根目录（app/config.py 所在目录的上一级）
+BASE_DIR = Path(__file__).resolve().parents[1]
+
 
 class Settings(BaseSettings):
     APP_ENV: str = "dev"
@@ -22,6 +25,11 @@ class Settings(BaseSettings):
     GITHUB_TOKEN: str = ""
     REQUEST_TIMEOUT: int = 20
     MAX_FETCH_BYTES: int = 5_000_000
+    IMAGE_DIR: Path = Path("./data/images")
+    # 生成文章导出目录（生成完成后自动写 Markdown 到该目录，配图复制到其 images/ 子目录）
+    ARTICLE_OUTPUT_DIR: Path = BASE_DIR.parent / "wechat-tech-articles"
+    MAX_IMAGES_PER_ARTICLE: int = 20
+    MAX_IMAGE_BYTES: int = 5_000_000
     READER_API_BASE_URL: str = "https://r.jina.ai"
     READER_API_KEY: str = ""
     # 过滤风格规则中逼模型编造数据/权威来源的规则（如"必须包含具体数据""倍数差""引入权威数据"），避免和"忠于素材"冲突
@@ -48,6 +56,12 @@ class Settings(BaseSettings):
     def ensure_paths(self) -> None:
         self.DATA_DIR.mkdir(parents=True, exist_ok=True)
         self.vector_store_path.parent.mkdir(parents=True, exist_ok=True)
+        img = self.IMAGE_DIR
+        if isinstance(img, Path):
+            img.mkdir(parents=True, exist_ok=True)
+        out = self.ARTICLE_OUTPUT_DIR
+        if isinstance(out, Path):
+            out.mkdir(parents=True, exist_ok=True)
 
 settings = Settings()
 

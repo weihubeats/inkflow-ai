@@ -23,6 +23,8 @@ def _setup_env(tmp_path_factory):
     db_path = tmp_path_factory.getbasetemp() / "test.db"
     settings.DATABASE_URL = f"sqlite:///{db_path}"
     settings.VECTOR_STORE_PATH = tmp_path_factory.getbasetemp() / "vector_store.jsonl"
+    settings.IMAGE_DIR = tmp_path_factory.getbasetemp() / "images"
+    settings.ARTICLE_OUTPUT_DIR = tmp_path_factory.getbasetemp() / "exported"
 
     db_mod._engine = None
     db_mod.engine = None

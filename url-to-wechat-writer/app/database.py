@@ -59,6 +59,11 @@ def _migrate(engine) -> None:
                 "ALTER TABLE prompt_templates ADD COLUMN category VARCHAR"
             ))
 
+        if "source_type" not in pt_cols:
+            conn.execute(text(
+                "ALTER TABLE prompt_templates ADD COLUMN source_type VARCHAR"
+            ))
+
         job_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(generation_jobs)"))}
         if "prompts_used_json" not in job_cols:
             conn.execute(text(
@@ -73,6 +78,17 @@ def _migrate(engine) -> None:
         if "generation_mode" not in job_cols:
             conn.execute(text(
                 "ALTER TABLE generation_jobs ADD COLUMN generation_mode VARCHAR DEFAULT 'creative'"
+            ))
+
+        if "images_json" not in job_cols:
+            conn.execute(text(
+                "ALTER TABLE generation_jobs ADD COLUMN images_json JSON"
+            ))
+
+        job_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(generation_jobs)"))}
+        if "exported_file_path" not in job_cols:
+            conn.execute(text(
+                "ALTER TABLE generation_jobs ADD COLUMN exported_file_path VARCHAR"
             ))
 
 

@@ -65,6 +65,9 @@ class MockLLMProvider(BaseLLMProvider):
             section_title = request.get("prompt", "段落")
             return f"## {section_title}\n\n这是模拟生成的段落内容，用于测试生成流程。"
 
+        if task == "article":
+            return "## 开头引入\n\n这是整篇模拟文章的开头引入段落，用于测试整篇生成流程。\n\n## 核心内容\n\n这是模拟文章的核心内容段落。\n\n## 结尾总结\n\n这是模拟文章的结尾总结。项目地址：https://github.com/a/b"
+
         if task == "titles":
             titles = [
                 {"text": f"模拟标题 {i + 1}", "style": ["干货型", "资讯型", "悬念型", "专业型", "观点型", "实战型", "趋势型", "问题型", "总结型", "轻量爆款型"][i], "score": round(8.5 - i * 0.15, 1)}
@@ -93,12 +96,12 @@ class MockLLMProvider(BaseLLMProvider):
                         "format": "小标题分节，开头直接抛出观点",
                         "paragraph": "短段落，每段 1-3 句",
                         "tone": "口语化，像朋友聊天，常用语气词",
-                        "punctuation": "句尾省略句号，短句直接断行",
+                        "punctuation": "句尾一律不加句号，短句直接断行",
                     }
                 ],
                 "category": "tech_share",
                 "style_rules": [
-                    "句尾省略句号，短句直接断行",
+                    "句尾一律不加句号，短句直接断行",
                     "段落保持短小，每段不超过 80 字",
                     "多用口语词和语气词，像朋友聊天",
                     "小标题口语化，避免书面腔",
