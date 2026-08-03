@@ -3,12 +3,13 @@ from fastapi.responses import HTMLResponse
 from jinja2 import Environment, FileSystemLoader
 from sqlmodel import select, Session, col
 from app.api.deps import get_db
+from app.config import BASE_DIR
 from app.models import GenerationJob, ParsedContent, Source, StyleRule, UserArticle, TitleCandidate
 from app.services.style_service import category_label
 from app.utils import format_local
 
 router = APIRouter()
-_templates = Environment(loader=FileSystemLoader("app/templates"), autoescape=True)
+_templates = Environment(loader=FileSystemLoader(BASE_DIR / "app" / "templates"), autoescape=True)
 _templates.filters["local_time"] = format_local
 _templates.filters["category_label"] = category_label
 

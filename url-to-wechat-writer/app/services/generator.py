@@ -4,7 +4,7 @@ import re
 from jinja2 import Environment, FileSystemLoader
 from sqlmodel import Session, update
 
-from app.config import settings
+from app.config import BASE_DIR, settings
 from app.database import get_session
 from app.models import (
     FetchStatus,
@@ -23,7 +23,7 @@ from app.services.style_service import StyleService, category_label
 from app.utils import markdown_to_wechat_html, utcnow
 
 logger = logging.getLogger(__name__)
-PROMPTS_DIR = "app/prompts"
+PROMPTS_DIR = str(BASE_DIR / "app" / "prompts")
 _jinja_env = Environment(loader=FileSystemLoader(PROMPTS_DIR), trim_blocks=True, lstrip_blocks=True)
 
 # Ordered processing steps shown as progress feedback on the job page.

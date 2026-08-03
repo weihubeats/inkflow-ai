@@ -1,12 +1,13 @@
 import logging
 from sqlmodel import select, col
+from app.config import BASE_DIR
 from app.database import get_session
 from app.models import Feedback, StyleRule, EvolutionRun
 from app.services.llm import get_llm_provider, load_json_from_llm
 
 logger = logging.getLogger(__name__)
 
-PROMPTS_DIR = "app/prompts"
+PROMPTS_DIR = str(BASE_DIR / "app" / "prompts")
 
 
 def run_evolution(feedback_limit: int = 30) -> dict:

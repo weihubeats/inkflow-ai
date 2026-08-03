@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from app.config import settings
+from app.config import BASE_DIR, settings
 from app.database import init_db, dispose_engine
 from app.services.queue import recover_stale_jobs
 from app.api.routes_pages import router as pages_router
@@ -13,6 +13,7 @@ from app.api.routes_settings import router as settings_router
 from app.api.routes_evolution import router as evolution_router
 from app.api.routes_prompts import router as prompts_router
 from app.api.routes_style_import import router as style_import_router
+from app.api.routes_trending import router as trending_router
 from scripts.seed import seed as seed_db
 
 
@@ -27,9 +28,9 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="URL to WeChat Writer", lifespan=lifespan)
 
-app.mount("/static", StaticFiles(directory="app/static"), name="static")
+app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
 app.mount("/images", StaticFiles(directory=str(settings.IMAGE_DIR)), name="images")
-templates = Jinja2Templates(directory="app/templates")
+templates = Jinja2Templates(directory=BASE_DIR / "app" / "templates")
 
 app.include_router(pages_router)
 app.include_router(jobs_router)
@@ -38,6 +39,7 @@ app.include_router(settings_router)
 app.include_router(evolution_router)
 app.include_router(prompts_router)
 app.include_router(style_import_router)
+app.include_router(trending_router)
 
 
 def get_app() -> FastAPI:

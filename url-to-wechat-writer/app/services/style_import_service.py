@@ -3,6 +3,7 @@ from pathlib import Path
 
 from sqlmodel import select
 
+from app.config import BASE_DIR
 from app.database import get_session
 from app.models import PromptTemplate, Source, StyleRule
 from app.services.fetcher import get_fetcher
@@ -46,7 +47,7 @@ def _current_prompt_content(name: str, category: str | None = None) -> str | Non
             return tpl.content
     finally:
         session.close()
-    file_path = Path("app/prompts") / f"{name}.j2"
+    file_path = BASE_DIR / "app" / "prompts" / f"{name}.j2"
     return file_path.read_text(encoding="utf-8") if file_path.exists() else None
 
 

@@ -8,9 +8,9 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 
 class Settings(BaseSettings):
     APP_ENV: str = "dev"
-    DATA_DIR: Path = Path("./data")
-    DATABASE_URL: str = "sqlite:///./data/app.db"
-    VECTOR_STORE_PATH: Path = Path("./data/vector_store.jsonl")
+    DATA_DIR: Path = BASE_DIR / "data"
+    DATABASE_URL: str = f"sqlite:///{BASE_DIR / 'data' / 'app.db'}"
+    VECTOR_STORE_PATH: Path = BASE_DIR / "data" / "vector_store.jsonl"
 
     LLM_PROVIDER: str = "mock"
     LLM_MODEL: str = "mock-model"
@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     GITHUB_TOKEN: str = ""
     REQUEST_TIMEOUT: int = 20
     MAX_FETCH_BYTES: int = 5_000_000
-    IMAGE_DIR: Path = Path("./data/images")
+    IMAGE_DIR: Path = BASE_DIR / "data" / "images"
     # 生成文章导出目录（生成完成后自动写 Markdown 到该目录，配图复制到其 images/ 子目录）
     ARTICLE_OUTPUT_DIR: Path = BASE_DIR.parent / "wechat-tech-articles"
     MAX_IMAGES_PER_ARTICLE: int = 20
@@ -40,13 +40,16 @@ class Settings(BaseSettings):
     # 支持 {account} 占位符，会自动替换成 WECHAT_ACCOUNT_NAME
     WECHAT_FOOTER: str = "本文由「{account}」整理转发，仅供技术学习参考。"
 
+    # GitHub 热门仓库收集：每日抓取数量上限
+    TRENDING_DAILY_LIMIT: int = 25
+
     QUEUE_WORKERS: int = 2
     JOB_STALE_TIMEOUT: int = 1800
     LLM_TIMEOUT: int = 300
     LLM_RETRY_ATTEMPTS: int = 3
     LLM_RETRY_BACKOFF: float = 1.0
 
-    model_config = {"env_prefix": "", "env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
+    model_config = {"env_prefix": "", "env_file": BASE_DIR / ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 
     @property
     def vector_store_path(self) -> Path:

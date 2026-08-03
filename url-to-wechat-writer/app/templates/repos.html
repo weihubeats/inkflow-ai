@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}GitHub 热门仓库收集{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6 flex-wrap gap-3">
+  <div>
+    <h2 class="text-xl font-bold">今日 GitHub 热门仓库 <span class="text-sm text-gray-400 font-normal">({{ date }})</span></h2>
+    <p class="text-sm text-gray-500 mt-1">抓取 GitHub Trending 每日热门，AI 自动说明每个仓库是干嘛的</p>
+  </div>
+  <div class="flex items-center gap-3">
+    <span id="collect-status" class="text-sm text-gray-400"></span>
+    <button id="collect-btn" onclick="collect()"
+      class="bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium px-4 py-2 rounded disabled:opacity-50">
+      立即收集
+    </button>
+  </div>
+</div>
+
+{% if state.error %}
+<div class="mb-4 p-3 bg-red-900/40 border border-red-800 rounded text-sm text-red-300">{{ state.error }}</div>
+{% endif %}
+
+<div id="repos-list">
+{% if repos %}
+  {% for r in repos %}
+  <div class="border border-gray-800 rounded-lg p-4 mb-3 hover:bg-gray-800/50">
+    <div class="flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="text-gray-500 text-sm shrink-0">#{{ r.rank }}</span>
+        <a href="{{ r.url }}" target="_blank" class="font-semibold text-indigo-400 hover:text-indigo-300 truncate">{{ r.owner }}/{{ r.repo }}</a>
+        {% if r.language %}<span class="px-2 py-0.5 bg-gray-700 rounded text-xs shrink-0">{{ r.language }}</span>{% endif %}
+      </div>
+      <div class="text-xs text-gray-400 flex items-center gap-3 shrink-0">
+        {% if r.stars_today %}<span title="今日新增 Star">▲ {{ r.stars_today }}</span>{% endif %}
+        {% if r.stars %}<span title="总 Star">★ {{ r.stars }}</span>{% endif %}
+        {% if r.forks %}<span title="Fork">⑂ {{ r.forks }}</span>{% endif %}
+        <form method="post" action="/repos/{{ r.id }}/to-job" class="inline">
+          <button class="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 rounded text-xs text-white">生成文章</button>
+        </form>
+      </div>
+    </div>
+    {% if r.github_description %}
+    <p class="text-sm text-gray-400 mt-2">{{ r.github_description }}</p>
+    {% endif %}
+    {% if r.ai_summary %}
+    <div class="mt-2 text-sm bg-indigo-950/40 border border-indigo-800/40 rounded p-3">
+      <span class="text-indigo-400 font-medium">AI 说明：</span>{{ r.ai_summary }}
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+{% else %}
+  <p class="text-gray-500">今天还没收集，点击「立即收集」获取今日热门仓库</p>
+{% endif %}
+</div>
+
+<script>
+function esc(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function fmtNum(n) {
+  if (n == null) return '';
+  if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+  return String(n);
+}
+function collect() {
+  fetch('/api/repos/collect', { method: 'POST' })
+    .then(r => r.json())
+    .then(d => { if (d.ok) poll(); })
+    .catch(() => alert('收集请求失败'));
+}
+function poll() {
+  const btn = document.getElementById('collect-btn');
+  const status = document.getElementById('collect-status');
+  btn.disabled = true;
+  fetch('/api/repos')
+    .then(r => r.json())
+    .then(d => {
+      const st = d.state;
+      if (st.active) {
+        status.textContent = st.stage === 'summarizing' ? '正在用 AI 生成仓库说明…' : '正在抓取 GitHub Trending…';
+        setTimeout(poll, 3000);
+        return;
+      }
+      btn.disabled = false;
+      status.textContent = st.error ? '收集失败：' + st.error : '';
+      renderRepos(d.repos);
+    })
+    .catch(() => setTimeout(poll, 3000));
+}
+function renderRepos(repos) {
+  const el = document.getElementById('repos-list');
+  if (!repos.length) {
+    el.innerHTML = '<p class="text-gray-500">没有获取到仓库，请稍后重试</p>';
+    return;
+  }
+  el.innerHTML = repos.map(r => `
+    <div class="border border-gray-800 rounded-lg p-4 mb-3 hover:bg-gray-800/50">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-gray-500 text-sm shrink-0">#${r.rank}</span>
+          <a href="${esc(r.url)}" target="_blank" class="font-semibold text-indigo-400 hover:text-indigo-300 truncate">${esc(r.owner)}/${esc(r.repo)}</a>
+          ${r.language ? `<span class="px-2 py-0.5 bg-gray-700 rounded text-xs shrink-0">${esc(r.language)}</span>` : ''}
+        </div>
+        <div class="text-xs text-gray-400 flex items-center gap-3 shrink-0">
+          ${r.stars_today ? `<span title="今日新增 Star">▲ ${fmtNum(r.stars_today)}</span>` : ''}
+          ${r.stars ? `<span title="总 Star">★ ${fmtNum(r.stars)}</span>` : ''}
+          ${r.forks ? `<span title="Fork">⑂ ${fmtNum(r.forks)}</span>` : ''}
+          <form method="post" action="/repos/${r.id}/to-job" class="inline">
+            <button class="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 rounded text-xs text-white">生成文章</button>
+          </form>
+        </div>
+      </div>
+      ${r.github_description ? `<p class="text-sm text-gray-400 mt-2">${esc(r.github_description)}</p>` : ''}
+      ${r.ai_summary ? `<div class="mt-2 text-sm bg-indigo-950/40 border border-indigo-800/40 rounded p-3"><span class="text-indigo-400 font-medium">AI 说明：</span>${esc(r.ai_summary)}</div>` : ''}
+    </div>`).join('');
+}
+{% if state.active %}
+document.addEventListener('DOMContentLoaded', poll);
+{% endif %}
+</script>
+{% endblock %}

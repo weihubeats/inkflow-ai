@@ -176,3 +176,20 @@ class EvolutionRun(SQLModel, table=True):
     feedback_count: int = Field(default=0)
     eval_score: Optional[float] = Field(default=None)
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class TrendingRepo(SQLModel, table=True):
+    __tablename__ = "trending_repos"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    date: str = Field(index=True)  # YYYY-MM-DD
+    rank: int = Field(default=0)
+    owner: str
+    repo: str
+    url: str
+    language: Optional[str] = Field(default=None)
+    stars: Optional[int] = Field(default=None)
+    stars_today: Optional[int] = Field(default=None)
+    forks: Optional[int] = Field(default=None)
+    github_description: Optional[str] = Field(default=None)
+    ai_summary: Optional[str] = Field(default=None)
+    created_at: datetime = Field(default_factory=utcnow)

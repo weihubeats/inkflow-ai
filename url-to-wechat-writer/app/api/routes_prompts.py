@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 from sqlmodel import Session, col, select
 
 from app.api.deps import get_db
+from app.config import BASE_DIR
 from app.models import PromptTemplate
 from app.services.style_service import (
     CATEGORY_LABELS,
@@ -15,7 +16,7 @@ from app.services.style_service import (
 
 router = APIRouter()
 
-PROMPTS_DIR = Path("app/prompts")
+PROMPTS_DIR = BASE_DIR / "app" / "prompts"
 PROMPT_NAMES = ["understand", "outline", "article", "section", "titles", "rewrite", "style_rules", "classify", "style_import"]
 
 
@@ -118,7 +119,7 @@ def prompts_page(request: Request, session: Session = Depends(get_db)):
     from jinja2 import Environment, FileSystemLoader
     from app.utils import format_local
 
-    templates_env = Environment(loader=FileSystemLoader("app/templates"))
+    templates_env = Environment(loader=FileSystemLoader(BASE_DIR / "app" / "templates"))
     templates_env.filters["local_time"] = format_local
     templates = session.exec(select(PromptTemplate).order_by(col(PromptTemplate.name), col(PromptTemplate.version))).all()
 

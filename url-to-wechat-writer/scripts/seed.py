@@ -1,10 +1,11 @@
 from pathlib import Path
 
 from sqlmodel import select
+from app.config import BASE_DIR
 from app.database import get_session
 from app.models import StyleRule, PromptTemplate
 
-PROMPTS_DIR = Path("app/prompts")
+PROMPTS_DIR = BASE_DIR / "app" / "prompts"
 PROMPT_NAMES = ["understand", "outline", "article", "section", "titles", "rewrite", "style_rules", "classify", "style_import"]
 
 

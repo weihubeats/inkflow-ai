@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from app.config import BASE_DIR
 from app.services.style_import_service import (
     analyze_urls,
     apply_proposal,
@@ -14,7 +15,7 @@ router = APIRouter()
 def style_import_page(request: Request):
     from jinja2 import Environment, FileSystemLoader
 
-    env = Environment(loader=FileSystemLoader("app/templates"))
+    env = Environment(loader=FileSystemLoader(BASE_DIR / "app" / "templates"))
     html = env.get_template("style_import.html").render()
     return HTMLResponse(html)
 
