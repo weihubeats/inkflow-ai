@@ -56,10 +56,15 @@ def _reset_states_and_rows(session):
 def test_source_catalog_loads_builtin_types():
     sources = tsrc.get_sources()
     keys = {s.key for s in sources}
-    assert {"github", "github_python", "github_weekly", "hacker_news"} <= keys
+    assert {"github", "github_python", "github_weekly", "hacker_news", "v2ex", "x_trends"} <= keys
     for s in sources:
         assert s.type in tsrc.HANDLERS
         assert s.enabled
+        assert s.category
+
+    cats = tsrc.get_categories()
+    assert cats.get("dev") == "开发者"
+    assert cats.get("social") == "社交媒体"
 
 
 def test_source_catalog_missing_file_falls_back(monkeypatch):
@@ -235,6 +240,56 @@ def test_item_to_job_not_found(session):
 # ---------------------------------------------------------------------------
 # API
 # ---------------------------------------------------------------------------
+
+def test_parse_v2ex_hot(monkeypatch):
+    payload = [
+        {"id": 1, "title": "大家都在用什么笔记软件？", "url": "https://www.v2ex.com/t/1",
+         "content": "<p>分享一下你们的方案</p>", "replies": 66,
+         "node": {"title": "程序员"}, "member": {"username": "alice"}},
+        {"id": 2, "title": "", "url": "https://www.v2ex.com/t/2"},
+    ]
+
+    class FakeResp:
+        status_code = 200
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return payload
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def get(self, url):
+            return FakeResp()
+
+    monkeypatch.setattr(tsrc.httpx, "Client", FakeClient)
+    items = tsrc._fetch_v2ex_hot({"limit": 25})
+    assert len(items) == 1
+    assert items[0]["title"] == "大家都在用什么笔记软件？"
+    assert items[0]["description"] == "分享一下你们的方案"
+    assert items[0]["extra"]["replies"] == 66
+    assert items[0]["extra"]["node"] == "程序员"
+
+
+def test_parse_x_trends_html():
+    html = """
+    <html><body><table>
+      <tr><td>#</td><td>Trends</td><td>Tweet Volume</td></tr>
+      <tr><td>1</td><td><a href="/trends/rust">Rust 1.0</a></td><td>52,300</td></tr>
+      <tr><td>2</td><td><a href="/trends/ai">AI Agents</a></td><td>12,000</td></tr>
+      <tr><td>3</td><td><a href="/trends/rust">Rust 1.0</a></td><td>12,000</td></tr>
+    </table></body></html>
+    """
+    items = tsrc._parse_x_trends_html(html)
+    assert len(items) == 2  # 表头与重复项被过滤
+    assert items[0]["title"] == "Rust 1.0"
+    assert items[0]["extra"]["volume"] == 52300
+    assert items[0]["url"].startswith("https://x.com/search?q=")
+
 
 def test_trending_api_endpoints(test_client, monkeypatch):
     monkeypatch.setattr(ts, "fetch_source", lambda source: [

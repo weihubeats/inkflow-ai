@@ -29,7 +29,8 @@ def _item_dict(r) -> dict:
 
 @router.get("/trending/sources")
 def list_sources():
-    return {"sources": trending.list_sources(), "states": trending.collect_states()}
+    data = trending.list_sources()
+    return {"sources": data["sources"], "categories": data["categories"], "states": trending.collect_states()}
 
 
 @router.get("/trending/items")

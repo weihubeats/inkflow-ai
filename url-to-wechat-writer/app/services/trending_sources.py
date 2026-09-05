@@ -38,6 +38,7 @@ class SourceDef:
     key: str
     name: str
     type: str
+    category: str = ""
     params: dict = field(default_factory=dict)
     enabled: bool = True
 
@@ -45,6 +46,19 @@ class SourceDef:
 # ---------------------------------------------------------------------------
 # 来源目录
 # ---------------------------------------------------------------------------
+
+def get_categories() -> dict[str, str]:
+    """分类 key -> 中文名（来自目录文件的 categories 字段）。"""
+    try:
+        with open(SOURCES_PATH, encoding="utf-8") as f:
+            catalog = json.load(f)
+        cats = catalog.get("categories")
+        if isinstance(cats, dict):
+            return {str(k): str(v) for k, v in cats.items()}
+    except (OSError, ValueError):
+        pass
+    return {}
+
 
 def get_sources() -> list[SourceDef]:
     """读取来源目录；文件缺失或损坏时回退到内置 GitHub 榜，页面不报错。"""
@@ -70,6 +84,7 @@ def get_sources() -> list[SourceDef]:
             key=key,
             name=(e.get("name") or key).strip(),
             type=stype,
+            category=(e.get("category") or "").strip(),
             params=e.get("params") or {},
             enabled=bool(e.get("enabled", True)),
         ))
@@ -255,10 +270,99 @@ def _fetch_hacker_news(params: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
+# 抓取器：v2ex_hot（V2EX 官方接口，无需 Key）
+# ---------------------------------------------------------------------------
+
+def _fetch_v2ex_hot(params: dict) -> list[dict]:
+    limit = max(1, min(50, int(params.get("limit") or 25)))
+    try:
+        with httpx.Client(timeout=20, follow_redirects=True, headers=_BROWSER_HEADERS) as client:
+            resp = client.get("https://www.v2ex.com/api/topics/hot.json")
+            resp.raise_for_status()
+            topics = resp.json()
+    except Exception as e:
+        logger.warning("V2EX 抓取失败: %s", e)
+        return []
+
+    if not isinstance(topics, list):
+        return []
+    items: list[dict] = []
+    for t in topics[:limit]:
+        title = (t.get("title") or "").strip()
+        if not title:
+            continue
+        content = _strip_html(t.get("content") or "")
+        if content and len(content) > 300:
+            content = content[:300]
+        items.append({
+            "title": title,
+            "url": t.get("url") or f"https://www.v2ex.com/t/{t.get('id')}",
+            "description": content,
+            "extra": {
+                "replies": t.get("replies"),
+                "node": ((t.get("node") or {}).get("title") or None),
+                "member": (t.get("member") or {}).get("username"),
+            },
+        })
+    return items
+
+
+# ---------------------------------------------------------------------------
+# 抓取器：x_trends（X/Twitter 热门话题关键词，经 getdaytrends 聚合页解析；
+# X 官方趋势接口需要登录态，第三方聚合页单次请求即可）
+# ---------------------------------------------------------------------------
+
+_VOLUME_RE = re.compile(r"^[\d,]+$")
+
+
+def _parse_x_trends_html(html: str) -> list[dict]:
+    soup = BeautifulSoup(html, "lxml")
+    items: list[dict] = []
+    seen: set[str] = set()
+    for row in soup.select("tr"):
+        a = row.select_one("a")
+        if not a:
+            continue
+        keyword = a.get_text(" ", strip=True)
+        if not keyword or keyword.lower() in ("trends", "topic"):
+            continue
+        if keyword.lower() in seen:
+            continue
+        volume = None
+        for td in row.select("td")[::-1]:
+            text = td.get_text(" ", strip=True)
+            if text and _VOLUME_RE.match(text):
+                volume = _parse_count(text)
+                break
+        seen.add(keyword.lower())
+        items.append({
+            "title": keyword,
+            "url": "https://x.com/search?q=" + quote(keyword) + "&src=trend_click",
+            "description": None,
+            "extra": {"volume": volume},
+        })
+    return items
+
+
+def _fetch_x_trends(params: dict) -> list[dict]:
+    limit = max(1, min(50, int(params.get("limit") or 25)))
+    cfg = get_runtime_config_typed("fetch")
+    region = (params.get("region") or "").strip().strip("/").lower()
+    url = "https://getdaytrends.com/" + (f"{region}/" if region else "")
+    html = _http_get_text(url, cfg)
+    if not html:
+        logger.warning("X 热门话题抓取失败（getdaytrends 不可达）")
+        return []
+    return _parse_x_trends_html(html)[:limit]
+
+
+# ---------------------------------------------------------------------------
 # 注册表：新来源类型在这里注册
 # ---------------------------------------------------------------------------
 
 HANDLERS = {
     "github_trending": _fetch_github_trending,
     "hacker_news": _fetch_hacker_news,
+    "v2ex_hot": _fetch_v2ex_hot,
+    "x_trends": _fetch_x_trends,
 }

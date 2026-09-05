@@ -178,9 +178,20 @@ def _run_collect(source_key: str, date: str) -> None:
 # 查询与转任务
 # ---------------------------------------------------------------------------
 
-def list_sources() -> list[dict]:
-    return [{"key": s.key, "name": s.name, "type": s.type, "params": s.params, "enabled": s.enabled}
-            for s in get_sources()]
+def list_sources() -> dict:
+    """来源目录（含分类）+ 分类名映射。"""
+    from app.services.trending_sources import get_categories
+
+    return {
+        "categories": get_categories(),
+        "sources": [
+            {
+                "key": s.key, "name": s.name, "type": s.type,
+                "category": s.category, "params": s.params, "enabled": s.enabled,
+            }
+            for s in get_sources()
+        ],
+    }
 
 
 def list_items(source_key: str, date: str | None = None, limit: int = 100) -> dict:
@@ -215,7 +226,7 @@ def item_to_job(item_id: int) -> int:
         item = session.get(TrendingItem, item_id)
         if not item:
             raise ValueError(f"热点条目 {item_id} 不存在")
-        sources = {s["key"]: s["name"] for s in list_sources()}
+        sources = {s["key"]: s["name"] for s in list_sources()["sources"]}
         source_name = sources.get(item.source_key, item.source_key)
         job_id = create_job(
             url=item.url,

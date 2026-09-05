@@ -175,6 +175,7 @@ export interface TrendingSourceDef {
   key: string
   name: string
   type: string
+  category: string
   params: Record<string, unknown>
   enabled: boolean
 }

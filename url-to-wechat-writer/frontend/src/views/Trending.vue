@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../api/client'
@@ -9,6 +9,8 @@ const router = useRouter()
 const message = useMessage()
 
 const sources = ref<TrendingSourceDef[]>([])
+const categories = ref<Record<string, string>>({})
+const activeCategory = ref<string>('')
 const states = ref<Record<string, CollectState>>({})
 const activeSource = ref<string>('')
 const date = ref('')
@@ -27,28 +29,49 @@ interface CollectState {
 }
 
 const stageLabel: Record<string, string> = {
-  fetching: '正在抓取…',
-  summarizing: '正在生成 AI 说明…',
+  fetching: '抓取中',
+  summarizing: '生成说明中',
   done: '完成',
 }
+
+// 按分类筛选后的来源
+const visibleSources = computed(() =>
+  sources.value.filter((s) => !activeCategory.value || s.category === activeCategory.value),
+)
+
+const categoryTabs = computed(() => {
+  const used = new Set(sources.value.map((s) => s.category).filter(Boolean))
+  return [{ key: '', label: '全部' }, ...Object.entries(categories.value)
+    .filter(([key]) => used.has(key))
+    .map(([key, label]) => ({ key, label }))]
+})
 
 function sourceDef(key: string): TrendingSourceDef | undefined {
   return sources.value.find((s) => s.key === key)
 }
 
 const anyActive = () => Object.values(states.value).some((s) => s.active)
+const activeCollecting = computed(() => {
+  const s = states.value[activeSource.value]
+  return collecting.value || !!s?.active
+})
 
 async function loadSources() {
-  const data = await api.get<{ sources: TrendingSourceDef[]; states: Record<string, CollectState> }>('/api/v1/trending/sources')
+  const data = await api.get<{ sources: TrendingSourceDef[]; categories: Record<string, string>; states: Record<string, CollectState> }>('/api/v1/trending/sources')
   sources.value = data.sources.filter((s) => s.enabled)
+  categories.value = data.categories ?? {}
   states.value = data.states
-  if (!activeSource.value || !sources.value.some((s) => s.key === activeSource.value)) {
-    activeSource.value = sources.value[0]?.key ?? ''
+  // 当前来源被筛掉或不存在时，回到筛选结果里的第一个
+  if (!visibleSources.value.some((s) => s.key === activeSource.value)) {
+    activeSource.value = visibleSources.value[0]?.key ?? ''
   }
 }
 
 async function loadItems() {
-  if (!activeSource.value) return
+  if (!activeSource.value) {
+    items.value = []
+    return
+  }
   loading.value = true
   try {
     const data = await api.get<{ date: string; items: TrendingItemData[] }>(
@@ -61,9 +84,18 @@ async function loadItems() {
   }
 }
 
-async function switchSource(key: string) {
+function selectSource(key: string) {
+  if (activeSource.value === key) return
   activeSource.value = key
-  await loadItems()
+  loadItems()
+}
+
+function setCategory(key: string) {
+  activeCategory.value = key
+  if (!visibleSources.value.some((s) => s.key === activeSource.value)) {
+    activeSource.value = visibleSources.value[0]?.key ?? ''
+    loadItems()
+  }
 }
 
 async function collectAll() {
@@ -107,24 +139,25 @@ async function toJob(item: TrendingItemData) {
   await router.push(`/jobs/${created.id}`)
 }
 
-/** 按来源类型渲染条目的指标行（GitHub：语言 + Star；HN：分数/评论；其它：不显示）。 */
+/** 按来源类型渲染条目的指标行。 */
 function metrics(item: TrendingItemData): string {
-  const e = item.extra || {}
+  const e = (item.extra || {}) as Record<string, unknown>
   const type = sourceDef(item.source_key)?.type
+  const parts: string[] = []
   if (type === 'github_trending') {
-    const parts: string[] = []
     if (e.stars != null) parts.push(`★ ${e.stars}`)
     if (e.stars_today != null) parts.push(`今日 +${e.stars_today}`)
     if (e.forks != null) parts.push(`fork ${e.forks}`)
-    return parts.join(' · ')
-  }
-  if (type === 'hacker_news') {
-    const parts: string[] = []
+  } else if (type === 'hacker_news') {
     if (e.points != null) parts.push(`${e.points} 分`)
-    if (e.comments != null) parts.push(`${e.comments} 评论`)
-    return parts.join(' · ')
+    if (e.comments != null) parts.push(`${e.comments} 评`)
+  } else if (type === 'v2ex_hot') {
+    if (e.node) parts.push(`#${e.node}`)
+    if (e.replies != null) parts.push(`${e.replies} 回复`)
+  } else if (type === 'x_trends') {
+    if (e.volume != null) parts.push(`${Number(e.volume).toLocaleString()} 条帖子`)
   }
-  return ''
+  return parts.join(' · ')
 }
 
 onMounted(async () => {
@@ -136,62 +169,148 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer)
 })
-
-watch(activeSource, () => loadItems())
 </script>
 
 <template>
-  <div style="max-width: 1100px; margin: 0 auto">
-    <n-card>
-      <template #header>
-        热点搜集
-        <n-text depth="3" style="font-size: 13px">{{ date ? ` · ${date}` : '' }}</n-text>
-      </template>
-      <template #header-extra>
-        <n-space size="small">
-          <n-tag v-for="(s, key) in states" v-show="s.active" :key="key" type="info" size="small" :bordered="false">
-            {{ sourceDef(String(key))?.name }}：{{ stageLabel[s.stage] || '采集中…' }}
-          </n-tag>
-          <n-button size="small" :loading="collecting || anyActive()" @click="collectOne(activeSource)">采集当前来源</n-button>
-          <n-button type="primary" size="small" :loading="collecting || anyActive()" @click="collectAll">采集全部来源</n-button>
-        </n-space>
-      </template>
+  <div style="max-width: 1200px; margin: 0 auto">
+    <!-- 顶栏 -->
+    <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px">
+      <h2 style="margin: 0; font-size: 18px">热点搜集</h2>
+      <n-text depth="3" style="font-size: 13px">{{ date }}</n-text>
+      <n-tag v-for="(s, key) in states" v-show="s.active" :key="key" type="info" size="small" :bordered="false">
+        {{ sourceDef(String(key))?.name }}：{{ stageLabel[s.stage] || '采集中…' }}
+      </n-tag>
+      <div style="flex: 1" />
+      <n-button size="small" :loading="activeCollecting" @click="collectOne(activeSource)">采集当前</n-button>
+      <n-button type="primary" size="small" :loading="collecting || anyActive()" @click="collectAll">采集全部来源</n-button>
+    </div>
 
-      <n-tabs v-if="sources.length" type="segment" :value="activeSource" @update:value="switchSource">
-        <n-tab v-for="s in sources" :key="s.key" :name="s.key">{{ s.name }}</n-tab>
-      </n-tabs>
-
-      <n-alert
-        v-for="(s, key) in states" v-show="s.error" :key="key" type="error" closable style="margin-top: 12px"
-        @close="states[key].error = null"
-      >
-        {{ sourceDef(String(key))?.name }}：{{ s.error }}
-      </n-alert>
-
-      <n-empty
-        v-if="!items.length && !loading && !anyActive()"
-        :description="`「${sourceDef(activeSource)?.name ?? activeSource}」还没有数据，点右上角采集。`"
-        style="margin: 40px 0"
-      />
-
-      <n-list :show-divider="false" :loading="loading" style="margin-top: 8px">
-        <n-list-item v-for="item in items" :key="item.id">
-          <div style="display: flex; gap: 14px; align-items: flex-start; width: 100%">
-            <n-text depth="3" style="width: 28px; text-align: right; font-weight: 600">{{ item.rank }}</n-text>
-            <div style="flex: 1; min-width: 0">
-              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
-                <a :href="item.url" target="_blank" style="color: #818cf8; font-weight: 600">{{ item.title }}</a>
-                <n-tag v-if="item.extra?.language" size="tiny" :bordered="false">{{ item.extra.language }}</n-tag>
-                <n-text v-if="metrics(item)" depth="3" style="font-size: 12px">{{ metrics(item) }}</n-text>
-              </div>
-              <n-text depth="3" style="display: block; font-size: 13px; margin-top: 2px">
-                {{ item.ai_summary || item.description || '（暂无说明）' }}
-              </n-text>
-            </div>
-            <n-button size="small" type="primary" ghost @click="toJob(item)">写篇文章</n-button>
+    <div style="display: flex; gap: 16px; align-items: flex-start">
+      <!-- 左侧：分类筛选 + 来源导航 -->
+      <div style="width: 220px; flex-shrink: 0">
+        <n-card size="small" :bordered="true">
+          <n-text depth="3" style="font-size: 12px">按类型筛选</n-text>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px">
+            <n-tag
+              v-for="c in categoryTabs" :key="c.key"
+              :type="activeCategory === c.key ? 'primary' : 'default'"
+              :bordered="activeCategory !== c.key" size="small" round
+              style="cursor: pointer" @click="setCategory(c.key)"
+            >
+              {{ c.label }}
+            </n-tag>
           </div>
-        </n-list-item>
-      </n-list>
-    </n-card>
+          <n-text depth="3" style="font-size: 12px">来源（{{ visibleSources.length }}）</n-text>
+          <div style="display: flex; flex-direction: column; gap: 4px; margin-top: 8px">
+            <div
+              v-for="s in visibleSources" :key="s.key"
+              class="source-item"
+              :class="{ active: s.key === activeSource }"
+              @click="selectSource(s.key)"
+            >
+              <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ s.name }}</span>
+              <n-spin v-if="states[s.key]?.active" :size="12" />
+              <n-badge v-else-if="states[s.key]?.error" dot type="error" />
+            </div>
+          </div>
+        </n-card>
+      </div>
+
+      <!-- 右侧：条目卡片网格 -->
+      <div style="flex: 1; min-width: 0">
+        <n-alert
+          v-for="(s, key) in states" v-show="s.error && key === activeSource" :key="key"
+          type="error" closable style="margin-bottom: 12px" @close="states[key].error = null"
+        >
+          {{ s.error }}
+        </n-alert>
+
+        <n-empty
+          v-if="!items.length && !loading && !anyActive()"
+          :description="activeSource
+            ? `「${sourceDef(activeSource)?.name}」还没有数据，点右上角「采集当前」。`
+            : '当前筛选下没有来源。'"
+          style="margin: 60px 0"
+        />
+
+        <n-spin :show="loading">
+          <n-grid :cols="3" :x-gap="12" :y-gap="12" responsive="screen" item-responsive>
+            <n-gi v-for="item in items" :key="item.id" span="3 s:1 m:1">
+              <div class="item-card">
+                <div style="display: flex; gap: 10px; align-items: flex-start">
+                  <span class="rank">{{ item.rank }}</span>
+                  <a class="title" :href="item.url" target="_blank" :title="item.title">{{ item.title }}</a>
+                </div>
+                <n-text v-if="metrics(item)" depth="3" style="font-size: 12px">{{ metrics(item) }}</n-text>
+                <n-text depth="3" class="summary">{{ item.ai_summary || item.description || '（暂无说明）' }}</n-text>
+                <div style="display: flex; justify-content: flex-end">
+                  <n-button size="tiny" type="primary" ghost @click="toJob(item)">写篇文章</n-button>
+                </div>
+              </div>
+            </n-gi>
+          </n-grid>
+        </n-spin>
+      </div>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.source-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.82);
+}
+.source-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.source-item.active {
+  background: rgba(99, 102, 241, 0.22);
+  color: #a5b4fc;
+  font-weight: 600;
+}
+.item-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  padding: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.item-card:hover {
+  border-color: rgba(99, 102, 241, 0.5);
+}
+.rank {
+  min-width: 24px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #6366f1;
+  text-align: center;
+}
+.title {
+  color: #c7d2fe;
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.summary {
+  font-size: 12px;
+  line-height: 1.6;
+  flex: 1;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+</style>
