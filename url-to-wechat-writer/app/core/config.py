@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     MAX_FETCH_BYTES: int = 5_000_000
     READER_API_BASE_URL: str = "https://r.jina.ai"
     READER_API_KEY: str = ""
+    # GitHub 热门仓库收集：每日抓取数量上限
+    TRENDING_DAILY_LIMIT: int = 25
 
     MAX_IMAGES_PER_ARTICLE: int = 20
     MAX_IMAGE_BYTES: int = 5_000_000
@@ -111,6 +113,7 @@ SETTING_SPECS: list[SettingSpec] = [
     SettingSpec("READER_API_BASE_URL", "Reader API 地址", "fetch", default="https://r.jina.ai",
                 help="抓取降级链第三层：任意 URL 转干净正文"),
     SettingSpec("READER_API_KEY", "Reader API Key", "fetch", "secret"),
+    SettingSpec("TRENDING_DAILY_LIMIT", "热点每日收集上限", "fetch", "int", default="25"),
     # --- 生成 / 品牌 ---
     SettingSpec("MAX_IMAGES_PER_ARTICLE", "单篇最多配图数", "generate", "int", default="20"),
     SettingSpec("MAX_IMAGE_BYTES", "单张图片最大字节数", "generate", "int", default="5000000"),

@@ -9,6 +9,7 @@ from app.models.entities import (
     Source,
     StyleRule,
     TitleCandidate,
+    TrendingRepo,
     UserArticle,
 )
 from app.models.enums import FetchStatus, JobStatus, SourceType, VersionType
@@ -23,6 +24,7 @@ __all__ = [
     "Source",
     "StyleRule",
     "TitleCandidate",
+    "TrendingRepo",
     "UserArticle",
     "FetchStatus",
     "JobStatus",

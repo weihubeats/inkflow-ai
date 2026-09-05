@@ -175,6 +175,26 @@ class EvolutionRun(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class TrendingRepo(SQLModel, table=True):
+    """GitHub Trending 每日收集的热门仓库。"""
+
+    __tablename__ = "trending_repos"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    date: str = Field(index=True)  # YYYY-MM-DD
+    rank: int = Field(default=0)
+    owner: str
+    repo: str
+    url: str
+    language: Optional[str] = Field(default=None)
+    stars: Optional[int] = Field(default=None)
+    stars_today: Optional[int] = Field(default=None)
+    forks: Optional[int] = Field(default=None)
+    github_description: Optional[str] = Field(default=None)
+    ai_summary: Optional[str] = Field(default=None)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class AppSetting(SQLModel, table=True):
     """运行时可编辑配置（key-value）。保存后立即生效，无需重启；
     没有覆盖的键回退到 .env 默认值。"""

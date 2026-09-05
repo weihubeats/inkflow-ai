@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import jobs as jobs_api
-from app.api import meta, settings as settings_api, style as style_api
+from app.api import meta, settings as settings_api, style as style_api, trending as trending_api
 from app.core.config import BASE_DIR, settings
 from app.core.errors import AppError, app_error_handler, unhandled_error_handler, value_error_handler
 from app.db import dispose_engine, init_db
@@ -35,7 +35,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="URL to WeChat Writer", lifespan=lifespan)
 
     # --- API ---
-    for router in (meta.router, jobs_api.router, style_api.router, settings_api.router):
+    for router in (meta.router, jobs_api.router, style_api.router, settings_api.router, trending_api.router):
         app.include_router(router, prefix="/api/v1")
 
     @app.get("/api/v1/health", include_in_schema=False)

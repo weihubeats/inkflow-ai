@@ -171,6 +171,22 @@ export interface PromptItem {
   files: PromptFile[]
 }
 
+export interface TrendingRepoItem {
+  id: number
+  date: string
+  rank: number
+  owner: string
+  repo: string
+  url: string
+  language: string | null
+  stars: number | null
+  stars_today: number | null
+  forks: number | null
+  github_description: string | null
+  ai_summary: string | null
+  created_at: string
+}
+
 export type Json = Record<string, unknown>
 
 export function isSecretValue(v: string | SecretValue | undefined): v is SecretValue {

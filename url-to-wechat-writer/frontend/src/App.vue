@@ -8,6 +8,7 @@ const route = useRoute()
 const router = useRouter()
 
 const activeMenu = computed(() => {
+  if (route.name === 'trending') return 'trending'
   if (route.name === 'style') return 'style'
   if (route.name === 'settings') return 'settings'
   return 'dashboard'
@@ -15,6 +16,7 @@ const activeMenu = computed(() => {
 
 const menuOptions = [
   { label: '任务台', key: 'dashboard' },
+  { label: '热点搜集', key: 'trending' },
   { label: '风格工场', key: 'style' },
   { label: '设置', key: 'settings' },
 ]
