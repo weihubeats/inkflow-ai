@@ -175,23 +175,20 @@ class EvolutionRun(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
-class TrendingRepo(SQLModel, table=True):
-    """GitHub Trending 每日收集的热门仓库。"""
+class TrendingItem(SQLModel, table=True):
+    """热点榜条目（来源可插拔：GitHub Trending / Hacker News / …，见 trending_sources.json）。"""
 
-    __tablename__ = "trending_repos"
+    __tablename__ = "trending_items"
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    date: str = Field(index=True)  # YYYY-MM-DD
+    date: str = Field(index=True)  # YYYY-MM-DD（采集日）
+    source_key: str = Field(index=True)  # 对应来源目录里的 key
     rank: int = Field(default=0)
-    owner: str
-    repo: str
+    title: str
     url: str
-    language: Optional[str] = Field(default=None)
-    stars: Optional[int] = Field(default=None)
-    stars_today: Optional[int] = Field(default=None)
-    forks: Optional[int] = Field(default=None)
-    github_description: Optional[str] = Field(default=None)
-    ai_summary: Optional[str] = Field(default=None)
+    description: Optional[str] = Field(default=None)  # 来源自带的描述
+    ai_summary: Optional[str] = Field(default=None)  # LLM 生成的中文说明
+    extra_json: dict = Field(default_factory=dict, sa_column=Column(JSON))  # 来源特有字段（stars/score/语言等）
     created_at: datetime = Field(default_factory=utcnow)
 
 

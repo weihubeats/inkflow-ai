@@ -171,19 +171,24 @@ export interface PromptItem {
   files: PromptFile[]
 }
 
-export interface TrendingRepoItem {
+export interface TrendingSourceDef {
+  key: string
+  name: string
+  type: string
+  params: Record<string, unknown>
+  enabled: boolean
+}
+
+export interface TrendingItemData {
   id: number
   date: string
+  source_key: string
   rank: number
-  owner: string
-  repo: string
+  title: string
   url: string
-  language: string | null
-  stars: number | null
-  stars_today: number | null
-  forks: number | null
-  github_description: string | null
+  description: string | null
   ai_summary: string | null
+  extra: Record<string, unknown>
   created_at: string
 }
 

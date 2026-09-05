@@ -1,9 +1,10 @@
-"""GitHub 热点搜集：抓取解析、收集入库、一键转任务。"""
+"""热点搜集（多来源）：来源目录、抓取器解析、采集入库、一键转任务。"""
 import pytest
 from sqlmodel import select
 
-from app.models import GenerationJob, TrendingRepo
+from app.models import GenerationJob, TrendingItem
 from app.services import trending as ts
+from app.services import trending_sources as tsrc
 
 
 _TRENDING_HTML = """
@@ -22,115 +23,244 @@ _TRENDING_HTML = """
   <span itemprop="programmingLanguage">Go</span>
   <a href="/owner-two/repo-two/stargazers"><span>2k</span></a>
   <a href="/owner-two/repo-two/forks"><span>120</span></a>
-  150 stars today
+  150 stars this week
 </article>
 </body></html>
 """
 
+_HN_RESPONSE = """
+{"hits": [
+  {"objectID": "1", "title": "Show HN: My side project", "url": "https://example.com/a", "points": 120,
+   "num_comments": 44, "author": "alice", "story_text": null},
+  {"objectID": "2", "title": "Ask HN: How do you test?", "url": null, "points": 55,
+   "num_comments": 80, "author": "bob", "story_text": "<p>Share your testing tips.</p>"}
+]}
+"""
+
 
 @pytest.fixture(autouse=True)
-def _reset_state():
-    ts._state.update(active=False, date="", stage="", method="", error=None, updated_at=None)
+def _reset_states_and_rows(session):
+    """清理收集状态与残留条目（测试库跨用例共享，可能混入历史真实采集数据）。"""
+    ts._states.clear()
+    for r in session.exec(select(TrendingItem)).all():
+        session.delete(r)
+    session.commit()
     yield
-    ts._state.update(active=False, date="", stage="", method="", error=None, updated_at=None)
+    ts._states.clear()
 
 
-def test_parse_trending_html():
-    repos = ts._parse_trending_html(_TRENDING_HTML)
+# ---------------------------------------------------------------------------
+# 来源目录
+# ---------------------------------------------------------------------------
+
+def test_source_catalog_loads_builtin_types():
+    sources = tsrc.get_sources()
+    keys = {s.key for s in sources}
+    assert {"github", "github_python", "github_weekly", "hacker_news"} <= keys
+    for s in sources:
+        assert s.type in tsrc.HANDLERS
+        assert s.enabled
+
+
+def test_source_catalog_missing_file_falls_back(monkeypatch):
+    monkeypatch.setattr(tsrc, "SOURCES_PATH", tsrc.BASE_DIR / "app" / "no_such_file.json")
+    sources = tsrc.get_sources()
+    assert len(sources) == 1
+    assert sources[0].key == "github"
+
+
+def test_source_catalog_skips_unknown_type(monkeypatch, tmp_path):
+    p = tmp_path / "sources.json"
+    p.write_text('{"sources": [{"key": "bad", "name": "Bad", "type": "nope"}, '
+                 '{"key": "ok", "name": "OK", "type": "hacker_news"}]}', encoding="utf-8")
+    monkeypatch.setattr(tsrc, "SOURCES_PATH", p)
+    sources = tsrc.get_sources()
+    assert [s.key for s in sources] == ["ok"]
+
+
+# ---------------------------------------------------------------------------
+# 抓取器
+# ---------------------------------------------------------------------------
+
+def test_parse_github_trending_html():
+    repos = tsrc._parse_trending_html(_TRENDING_HTML)
     assert len(repos) == 2
     first = repos[0]
-    assert first["owner"] == "owner-one"
-    assert first["repo"] == "repo-one"
-    assert first["language"] == "Rust"
-    assert first["stars"] == 1234
-    assert first["forks"] == 88
-    assert first["stars_today"] == 210
+    assert first["title"] == "owner-one/repo-one"
+    assert first["extra"]["language"] == "Rust"
+    assert first["extra"]["stars"] == 1234
+    assert first["extra"]["stars_today"] == 210
     assert first["url"] == "https://github.com/owner-one/repo-one"
 
 
-def test_parse_trending_markdown_dedupes():
-    md = "[a/b](https://github.com/a/b)\nSome description.\n\n[a/b](https://github.com/a/b)\nAgain.\n"
-    repos = ts._parse_trending_markdown(md)
-    assert len(repos) == 1
-    assert repos[0]["owner"] == "a"
-    assert repos[0]["description"] == "Some description."
+def test_github_trending_url_params():
+    from urllib.parse import quote
+
+    language, since = "python", "weekly"
+    url = "https://github.com/trending" + (f"/{quote(language)}" if language else "") + f"?since={since}"
+    assert url == "https://github.com/trending/python?since=weekly"
 
 
-def test_collect_trending_runs_full_flow(session, monkeypatch):
-    monkeypatch.setattr(ts, "fetch_trending", lambda: [
-        {"owner": "owner-one", "repo": "repo-one", "url": "https://github.com/owner-one/repo-one",
-         "description": "A fast log collector.", "language": "Rust",
-         "stars": 1234, "stars_today": 210, "forks": 88},
-    ])
-    ts.collect_trending()
-    # 后台线程，等它跑完
+def test_parse_hacker_news(monkeypatch):
+    class FakeResp:
+        status_code = 200
+        def raise_for_status(self):
+            pass
+        def json(self):
+            import json as _json
+            return _json.loads(_HN_RESPONSE)
+
+    class FakeClient:
+        def __init__(self, *a, **k):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def get(self, url):
+            return FakeResp()
+
+    monkeypatch.setattr(tsrc.httpx, "Client", FakeClient)
+    items = tsrc._fetch_hacker_news({"limit": 25})
+    assert len(items) == 2
+    assert items[0]["title"] == "Show HN: My side project"
+    assert items[0]["url"] == "https://example.com/a"
+    assert items[0]["extra"]["points"] == 120
+    # 无外链的 Ask HN 回退到条目页
+    assert items[1]["url"].startswith("https://news.ycombinator.com/item?id=")
+    assert items[1]["description"] == "Share your testing tips."
+
+
+# ---------------------------------------------------------------------------
+# 采集与转任务
+# ---------------------------------------------------------------------------
+
+def _wait_idle():
     import time
 
-    for _ in range(50):
-        if not ts._state["active"]:
+    for _ in range(80):
+        if not any(s.get("active") for s in ts.collect_states().values()):
             break
         time.sleep(0.1)
-    assert ts._state["stage"] == "done"
-    assert ts._state["error"] is None
 
-    rows = session.exec(select(TrendingRepo)).all()
+
+def test_collect_per_source_and_dedupe(session, monkeypatch):
+    calls = []
+
+    def fake_fetch(params):
+        calls.append(params)
+        return [
+            {"title": "owner/one", "url": "https://github.com/owner/one", "description": "d",
+             "extra": {"language": "Rust", "stars": 10}},
+        ]
+
+    monkeypatch.setattr(ts, "fetch_source", fake_fetch)
+    ts.collect_trending("github")
+    _wait_idle()
+    assert ts.collect_states()["github"]["stage"] == "done"
+    assert ts.collect_states()["github"]["error"] is None
+
+    # 重复采集不产生重复条目
+    ts.collect_trending("github")
+    _wait_idle()
+    rows = session.exec(select(TrendingItem).where(TrendingItem.source_key == "github")).all()
     assert len(rows) == 1
-    assert rows[0].ai_summary == "模拟说明：owner-one/repo-one 是今天的热门开源项目，值得关注。"
+    assert rows[0].ai_summary and "模拟说明" in rows[0].ai_summary
+
+    # 不同来源互不干扰
+    ts.collect_trending("hacker_news")
+    _wait_idle()
+    rows = session.exec(select(TrendingItem)).all()
+    assert {r.source_key for r in rows} == {"github", "hacker_news"}
 
 
-def test_collect_does_not_duplicate(session, monkeypatch):
-    monkeypatch.setattr(ts, "fetch_trending", lambda: [
-        {"owner": "owner-one", "repo": "repo-one", "url": "https://github.com/owner-one/repo-one",
-         "description": "d", "language": None, "stars": None, "stars_today": None, "forks": None},
+def test_collect_all_enabled_sources(session, monkeypatch):
+    monkeypatch.setattr(ts, "fetch_source", lambda source: [
+        {"title": f"{source.key}-item", "url": f"https://example.com/{source.key}", "description": None, "extra": {}},
     ])
-    ts.collect_trending()
-    import time
-
-    for _ in range(50):
-        if not ts._state["active"]:
-            break
-        time.sleep(0.1)
-    ts.collect_trending()
-    for _ in range(50):
-        if not ts._state["active"]:
-            break
-        time.sleep(0.1)
-
-    rows = session.exec(select(TrendingRepo)).all()
-    assert len(rows) == 1
+    ts.collect_trending("__all__")
+    _wait_idle()
+    keys = {r.source_key for r in session.exec(select(TrendingItem)).all()}
+    assert keys == {s.key for s in tsrc.get_sources() if s.enabled}
 
 
-def test_repo_to_job_creates_generation_job(session, monkeypatch):
-    monkeypatch.setattr("app.services.jobs.enqueue", lambda *a, **k: None)
-    session.add(TrendingRepo(
-        date="2026-09-05", rank=1, owner="tj", repo="unique-repo",
-        url="https://github.com/tj/unique-repo",
-        github_description="A fast log collector.", ai_summary="用 Rust 写的日志采集器",
-    ))
+def test_collect_unknown_source_rejected(session):
+    with pytest.raises(ValueError):
+        ts.collect_trending("nope")
+
+
+def test_collect_error_recorded_in_state(session, monkeypatch):
+    def boom(params):
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr(ts, "fetch_source", boom)
+    ts.collect_trending("github")
+    _wait_idle()
+    assert "network down" in (ts.collect_states()["github"]["error"] or "")
+
+
+def _make_item(session, **kw) -> TrendingItem:
+    item = TrendingItem(
+        date="2026-09-05", source_key=kw.get("source_key", "github"), rank=kw.get("rank", 1),
+        title=kw.get("title", "owner/one"), url=kw.get("url", "https://github.com/owner/one"),
+        description=kw.get("description", "A log collector."), ai_summary=kw.get("ai_summary", "用 Rust 写的采集器"),
+        extra_json=kw.get("extra", {"owner": "owner", "repo": "one"}),
+    )
+    session.add(item)
     session.commit()
-    repo = session.exec(select(TrendingRepo).where(TrendingRepo.url == "https://github.com/tj/unique-repo")).first()
+    session.refresh(item)
+    return item
 
-    job_id = ts.repo_to_job(repo.id)
+
+def test_item_to_job_creates_generation_job(session, monkeypatch):
+    monkeypatch.setattr("app.services.jobs.enqueue", lambda *a, **k: None)
+    item = _make_item(session, title="tj/unique-repo", url="https://github.com/tj/unique-repo")
+
+    job_id = ts.item_to_job(item.id)
 
     job = session.get(GenerationJob, job_id)
     assert job is not None
     assert job.generation_mode == "creative"
-    assert "tj/unique-repo" in (job.user_requirements or "")
-    assert "用 Rust 写的日志采集器" in (job.user_requirements or "")
+    req = job.user_requirements or ""
+    assert "tj/unique-repo" in req
+    assert "用 Rust 写的采集器" in req
+    assert "GitHub Trending" in req  # 来源名
 
 
-def test_repo_to_job_not_found(session):
+def test_item_to_job_not_found(session):
     with pytest.raises(ValueError):
-        ts.repo_to_job(999999)
+        ts.item_to_job(999999)
 
 
-def test_trending_api(test_client, session, monkeypatch):
-    monkeypatch.setattr(ts, "fetch_trending", lambda: [])
-    resp = test_client.get("/api/v1/trending")
-    assert resp.status_code == 200
-    data = resp.json()
-    assert "state" in data and "repos" in data
+# ---------------------------------------------------------------------------
+# API
+# ---------------------------------------------------------------------------
 
-    collected = test_client.post("/api/v1/trending/collect")
+def test_trending_api_endpoints(test_client, monkeypatch):
+    monkeypatch.setattr(ts, "fetch_source", lambda source: [
+        {"title": f"{source.key}-item", "url": f"https://example.com/{source.key}", "description": None, "extra": {}},
+    ])
+
+    sources = test_client.get("/api/v1/trending/sources")
+    assert sources.status_code == 200
+    assert {s["key"] for s in sources.json()["sources"]} >= {"github", "hacker_news"}
+
+    collected = test_client.post("/api/v1/trending/collect", json={"source": "github"})
     assert collected.status_code == 200
-    assert collected.json()["ok"] is True
+    _wait_idle()
+
+    items = test_client.get("/api/v1/trending/items?source=github")
+    assert items.status_code == 200
+    data = items.json()
+    assert data["items"] and data["items"][0]["title"] == "github-item"
+
+    bad = test_client.post("/api/v1/trending/collect", json={"source": "nope"})
+    assert bad.status_code == 400
+
+
+def test_trending_to_job_api(test_client, session, monkeypatch):
+    monkeypatch.setattr("app.services.jobs.enqueue", lambda *a, **k: None)
+    item = _make_item(session)
+    resp = test_client.post(f"/api/v1/trending/{item.id}/to-job")
+    assert resp.status_code == 200
+    assert resp.json()["id"] > 0

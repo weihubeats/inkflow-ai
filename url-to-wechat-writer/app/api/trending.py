@@ -1,5 +1,6 @@
-"""GitHub 热点搜集 API：查看热榜 / 触发收集 / 一键转生成任务。"""
+"""热点搜集 API：来源目录 / 榜单条目 / 触发采集 / 一键转生成任务。"""
 from fastapi import APIRouter
+from pydantic import BaseModel
 
 from app.core.utils import to_iso
 from app.services import trending
@@ -7,41 +8,42 @@ from app.services import trending
 router = APIRouter()
 
 
-def _repo_dict(r) -> dict:
+class CollectRequest(BaseModel):
+    source: str = "__all__"  # 具体来源 key，或 __all__ = 全部启用来源
+
+
+def _item_dict(r) -> dict:
     return {
         "id": r.id,
         "date": r.date,
+        "source_key": r.source_key,
         "rank": r.rank,
-        "owner": r.owner,
-        "repo": r.repo,
+        "title": r.title,
         "url": r.url,
-        "language": r.language,
-        "stars": r.stars,
-        "stars_today": r.stars_today,
-        "forks": r.forks,
-        "github_description": r.github_description,
+        "description": r.description,
         "ai_summary": r.ai_summary,
+        "extra": r.extra_json or {},
         "created_at": to_iso(r.created_at),
     }
 
 
-@router.get("/trending")
-def get_trending(date: str | None = None):
-    data = trending.list_repos(date=date)
-    return {
-        "date": data["date"],
-        "state": trending.collect_state(),
-        "repos": [_repo_dict(r) for r in data["repos"]],
-    }
+@router.get("/trending/sources")
+def list_sources():
+    return {"sources": trending.list_sources(), "states": trending.collect_states()}
+
+
+@router.get("/trending/items")
+def list_items(source: str, date: str | None = None):
+    data = trending.list_items(source_key=source, date=date)
+    return {"source": source, "date": data["date"], "items": [_item_dict(r) for r in data["items"]]}
 
 
 @router.post("/trending/collect")
-def collect_trending():
-    date = trending.collect_trending()
-    return {"ok": True, "date": date, "state": trending.collect_state()}
+def collect(body: CollectRequest):
+    date = trending.collect_trending(body.source)
+    return {"ok": True, "date": date, "states": trending.collect_states()}
 
 
-@router.post("/trending/{repo_id}/to-job")
-def trending_to_job(repo_id: int):
-    job_id = trending.repo_to_job(repo_id)
-    return {"id": job_id}
+@router.post("/trending/{item_id}/to-job")
+def trending_to_job(item_id: int):
+    return {"id": trending.item_to_job(item_id)}

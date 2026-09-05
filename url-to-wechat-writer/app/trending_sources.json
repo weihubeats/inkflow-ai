@@ -1,0 +1,33 @@
+{
+  "$comment": "热点来源目录：热点搜集页的来源 Tab 由本文件驱动。新增/修改来源只需编辑本文件并保存，页面刷新即生效（接口实时读取，无需重启）。type 对应 app/services/trending_sources.py 里注册的抓取器；params 会原样传给抓取器。enabled=false 的来源不出现在页面上。",
+  "sources": [
+    {
+      "key": "github",
+      "name": "GitHub Trending",
+      "type": "github_trending",
+      "params": {},
+      "enabled": true
+    },
+    {
+      "key": "github_python",
+      "name": "GitHub · Python",
+      "type": "github_trending",
+      "params": { "language": "python" },
+      "enabled": true
+    },
+    {
+      "key": "github_weekly",
+      "name": "GitHub · 本周热门",
+      "type": "github_trending",
+      "params": { "since": "weekly" },
+      "enabled": true
+    },
+    {
+      "key": "hacker_news",
+      "name": "Hacker News 热榜",
+      "type": "hacker_news",
+      "params": { "limit": 25 },
+      "enabled": true
+    }
+  ]
+}

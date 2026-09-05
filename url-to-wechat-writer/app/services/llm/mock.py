@@ -91,14 +91,14 @@ class MockLLMProvider(BaseLLMProvider):
                 "reason": "这是模拟分类结果。",
             })
 
-        if task == "repo_summary":
+        if task == "trending_summary":
             import re
 
-            names = re.findall(r"- ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)：", prompt)
+            ranks = re.findall(r"- (\d+)\. ", prompt)
             return json.dumps({
-                "repos": [
-                    {"full_name": n, "summary": f"模拟说明：{n} 是今天的热门开源项目，值得关注。"}
-                    for n in names[:10]
+                "items": [
+                    {"rank": int(r), "summary": f"模拟说明：第 {r} 条是今天值得关注的热点。"}
+                    for r in ranks
                 ]
             })
 
