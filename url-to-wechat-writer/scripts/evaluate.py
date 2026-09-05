@@ -1,5 +1,5 @@
 import argparse
-from app.services.evolution_service import run_evolution
+from app.services.style.evolution import run_evolution
 
 
 def main():

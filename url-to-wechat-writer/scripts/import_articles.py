@@ -1,5 +1,5 @@
 import argparse
-from app.services.style_service import StyleService
+from app.services.style.corpus import StyleService
 
 
 def main():

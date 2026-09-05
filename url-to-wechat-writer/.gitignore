@@ -9,3 +9,12 @@ htmlcov/
 *.egg-info/
 dist/
 build/
+
+# 前端
+frontend/node_modules/
+frontend/dist/
+frontend/*.local
+
+# 杂项
+.pytest_cache/
+.DS_Store

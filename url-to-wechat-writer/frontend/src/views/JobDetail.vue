@@ -1,0 +1,382 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useDialog, useMessage } from 'naive-ui'
+import { api } from '../api/client'
+import type { JobDetail } from '../api/types'
+import { useMetaStore } from '../store/meta'
+import { fmtTime, statusMeta } from '../utils/ui'
+
+const route = useRoute()
+const router = useRouter()
+const message = useMessage()
+const dialog = useDialog()
+const meta = useMetaStore()
+
+const job = ref<JobDetail | null>(null)
+const loading = ref(true)
+let timer: number | null = null
+
+const isActive = (j: JobDetail | null) => j != null && ['queued', 'processing'].includes(j.status)
+
+async function load() {
+  const id = route.params.id as string
+  try {
+    job.value = await api.get<JobDetail>(`/api/v1/jobs/${id}`)
+  } catch (e) {
+    if ((e as { status?: number }).status === 404) {
+      message.error('任务不存在')
+      router.replace('/')
+    }
+  } finally {
+    loading.value = false
+  }
+}
+
+/** 生成中只轻量刷新进度，避免覆盖正在编辑的内容；完成后做一次全量刷新。 */
+async function pollTick() {
+  if (document.visibilityState !== 'visible' || !job.value || !isActive(job.value)) return
+  const id = job.value.id
+  const fresh = await api.get<JobDetail>(`/api/v1/jobs/${id}`)
+  if (job.value && job.value.id === id) {
+    job.value.progress = fresh.progress
+    job.value.status = fresh.status
+    job.value.error_message = fresh.error_message
+    if (!isActive(fresh)) await load()
+  }
+}
+
+onMounted(async () => {
+  await meta.ensure()
+  await load()
+  timer = window.setInterval(pollTick, 2000)
+})
+
+onBeforeUnmount(() => {
+  if (timer) window.clearInterval(timer)
+})
+
+// ---- 步骤条 ----
+const currentStep = computed(() => {
+  if (!job.value) return 0
+  if (job.value.status === 'failed') return meta.jobSteps.findIndex((s) => s.key === 'failed')
+  return meta.stepIndex(job.value.progress?.step)
+})
+const stepStatus = computed(() => (job.value?.status === 'failed' ? 'error' : 'process'))
+
+// ---- 标题选择 ----
+const selectedTitleId = ref<number | null>(null)
+
+watch(
+  () => job.value?.id,
+  () => {
+    selectedTitleId.value = job.value?.selected_title_id ?? null
+  },
+)
+
+async function saveTitle() {
+  if (!job.value || !selectedTitleId.value) return
+  await api.put(`/api/v1/jobs/${job.value.id}/title`, { title_id: selectedTitleId.value })
+  message.success('标题已保存')
+  await load()
+}
+
+// ---- 正文编辑 ----
+const content = ref('')
+const contentLoadedFor = ref<number | null>(null)
+
+const effectiveContent = computed(() => job.value?.final_content || job.value?.article_markdown || '')
+
+watch(
+  () => job.value?.id,
+  () => {
+    content.value = effectiveContent.value
+    contentLoadedFor.value = job.value?.id ?? null
+  },
+)
+
+async function saveFinal() {
+  if (!job.value) return
+  await api.put(`/api/v1/jobs/${job.value.id}/content`, {
+    content: content.value,
+    selected_title_id: selectedTitleId.value,
+  })
+  message.success('终稿已保存并重新导出')
+  await load()
+}
+
+async function copyText(text: string | null | undefined, label: string) {
+  if (!text) {
+    message.warning('暂无内容可复制')
+    return
+  }
+  await navigator.clipboard.writeText(text)
+  message.success(`${label}已复制`)
+}
+
+const previewSrcdoc = computed(() => {
+  const html = job.value?.article_html || ''
+  return `<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:-apple-system,'PingFang SC',sans-serif;padding:16px;max-width:640px;margin:0 auto;line-height:1.8;background:#fff;color:#111}</style></head><body>${html}</body></html>`
+})
+
+// ---- 段落重写 ----
+const rewriteInstructions = ref<Record<string, string>>({})
+const rewriting = ref<string | null>(null)
+
+async function rewrite(sectionId: string) {
+  if (!job.value) return
+  const instruction = (rewriteInstructions.value[sectionId] || '').trim()
+  if (!instruction) {
+    message.warning('请先填写改写指令')
+    return
+  }
+  rewriting.value = sectionId
+  try {
+    await api.post(`/api/v1/jobs/${job.value.id}/rewrite`, { section_id: sectionId, instruction })
+    message.success('段落已重写')
+    await load()
+    content.value = effectiveContent.value
+  } finally {
+    rewriting.value = null
+  }
+}
+
+// ---- 动作 ----
+const acting = ref(false)
+
+async function withActing(fn: () => Promise<void>) {
+  acting.value = true
+  try {
+    await fn()
+  } finally {
+    acting.value = false
+  }
+}
+
+const retryOverride = ref('')
+
+function doRetry() {
+  if (!job.value) return
+  dialog.create({
+    title: '重试任务',
+    content: '抓取失败的任务可粘贴正文后重试；其它情况直接确认即可。',
+    positiveText: '重试',
+    negativeText: '取消',
+    onPositiveClick: () =>
+      withActing(async () => {
+        await api.post(`/api/v1/jobs/${job.value!.id}/retry`, { source_text_override: retryOverride.value || undefined })
+        message.success('已重新排队')
+        await load()
+      }),
+  })
+}
+
+function doRegenerate() {
+  if (!job.value) return
+  dialog.warning({
+    title: '重新生成',
+    content: '会清空当前所有生成结果（标题/正文/评分）并从头跑一遍，确定？',
+    positiveText: '重新生成',
+    negativeText: '取消',
+    onPositiveClick: () =>
+      withActing(async () => {
+        await api.post(`/api/v1/jobs/${job.value!.id}/regenerate`)
+        message.success('已从头开始生成')
+        await load()
+      }),
+  })
+}
+
+async function doCancel() {
+  if (!job.value) return
+  await withActing(async () => {
+    await api.post(`/api/v1/jobs/${job.value!.id}/cancel`)
+    message.success('任务已取消')
+    await load()
+  })
+}
+
+async function doExport() {
+  if (!job.value) return
+  await withActing(async () => {
+    const r = await api.post<{ path: string | null }>(`/api/v1/jobs/${job.value!.id}/export`)
+    if (r.path) {
+      message.success(`已导出到：${r.path}`)
+    } else {
+      message.warning('任务还没有可导出的内容')
+    }
+  })
+  await load()
+}
+
+function doDelete() {
+  if (!job.value) return
+  dialog.error({
+    title: '删除任务',
+    content: '任务及生成结果将被删除，导出的 Markdown 文件也会一并清理，确定？',
+    positiveText: '删除',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      await api.del(`/api/v1/jobs/${job.value!.id}`)
+      message.success('任务已删除')
+      router.replace('/')
+    },
+  })
+}
+
+// ---- 反馈 ----
+const feedbackRating = ref<number | null>(null)
+const feedbackComment = ref('')
+
+async function submitFeedback() {
+  if (!job.value || !feedbackRating.value) {
+    message.warning('请先打分')
+    return
+  }
+  await api.post(`/api/v1/jobs/${job.value.id}/feedback`, {
+    rating: feedbackRating.value,
+    comment: feedbackComment.value.trim() || undefined,
+    content: content.value || undefined,
+    selected_title_id: selectedTitleId.value,
+  })
+  message.success('反馈已保存，可在「风格工场 → 进化」沉淀规则')
+  await load()
+}
+</script>
+
+<template>
+  <div style="max-width: 1000px; margin: 0 auto">
+    <n-spin :show="loading">
+      <template v-if="job">
+        <!-- 头部 -->
+        <n-page-header :title="job.source_title || `任务 #${job.id}`" @back="router.back()" style="margin-bottom: 12px">
+          <template #subtitle>
+            <a :href="job.url" target="_blank" style="color: #818cf8">{{ job.url }}</a>
+          </template>
+          <template #extra>
+            <n-space>
+              <n-button size="small" :disabled="acting" @click="doRetry">重试</n-button>
+              <n-button size="small" :disabled="acting" @click="doRegenerate">重新生成</n-button>
+              <n-button v-if="isActive(job)" size="small" type="warning" :disabled="acting" @click="doCancel">取消</n-button>
+              <n-button size="small" type="primary" :disabled="acting" @click="doExport">导出</n-button>
+              <n-button size="small" type="error" ghost :disabled="acting" @click="doDelete">删除</n-button>
+            </n-space>
+          </template>
+          <n-space size="small" style="margin-top: 4px">
+            <n-tag :type="statusMeta(job.status).type" size="small" :bordered="false">{{ statusMeta(job.status).label }}</n-tag>
+            <n-tag size="small" :bordered="false">{{ meta.sourceTypeLabel(job.source_type) }}</n-tag>
+            <n-tag size="small" :bordered="false">{{ meta.modeLabel(job.generation_mode) }}</n-tag>
+            <n-tag v-if="meta.categoryLabel(job.understand?.category)" size="small" :bordered="false">
+              {{ meta.categoryLabel(job.understand?.category) }}
+            </n-tag>
+            <n-text depth="3" style="font-size: 12px">创建于 {{ fmtTime(job.created_at) }}</n-text>
+          </n-space>
+        </n-page-header>
+
+        <n-alert v-if="job.status === 'failed' && job.error_message" type="error" style="margin-bottom: 16px" closable>
+          {{ job.error_message }}
+        </n-alert>
+
+        <!-- 进度 -->
+        <n-card size="small" style="margin-bottom: 16px">
+          <n-steps :current="currentStep + 1" :status="stepStatus" size="small">
+            <n-step v-for="s in meta.jobSteps.filter((x) => !['failed'].includes(x.key))" :key="s.key" :title="s.label" />
+          </n-steps>
+          <n-progress
+            v-if="isActive(job)"
+            type="line"
+            :percentage="job.progress?.pct ?? 0"
+            indicator-placement="inside"
+            style="margin-top: 12px"
+          />
+          <n-text v-if="job.progress?.detail" depth="3" style="font-size: 12px">{{ job.progress.detail }}</n-text>
+        </n-card>
+
+        <!-- 理解结果 -->
+        <n-card v-if="job.summary || job.understand?.summary" title="素材理解" size="small" style="margin-bottom: 16px">
+          <p style="margin: 0 0 8px">{{ job.understand?.summary || job.summary }}</p>
+          <ul v-if="job.understand?.key_points?.length" style="margin: 0 0 8px; padding-left: 18px">
+            <li v-for="(p, i) in job.understand.key_points" :key="i" style="font-size: 13px">{{ p }}</li>
+          </ul>
+          <n-space size="small">
+            <n-tag v-for="(d, i) in job.understand?.key_data || []" :key="i" size="small" type="info" :bordered="false">{{ d }}</n-tag>
+          </n-space>
+        </n-card>
+
+        <!-- 标题候选 -->
+        <n-card v-if="job.titles.length" title="标题候选（选择一个用于导出文件名与终稿）" size="small" style="margin-bottom: 16px">
+          <n-radio-group v-model:value="selectedTitleId" style="display: flex; flex-direction: column; gap: 8px">
+            <n-radio v-for="t in job.titles" :key="t.id" :value="t.id">
+              {{ t.text }}
+              <n-tag v-if="t.style" size="tiny" :bordered="false" style="margin-left: 6px">{{ t.style }}</n-tag>
+              <n-text depth="3" style="font-size: 11px; margin-left: 4px">{{ t.score.toFixed(1) }}</n-text>
+            </n-radio>
+          </n-radio-group>
+          <n-button size="small" style="margin-top: 12px" :disabled="!selectedTitleId || selectedTitleId === job.selected_title_id" @click="saveTitle">
+            保存标题
+          </n-button>
+        </n-card>
+
+        <!-- 正文 -->
+        <n-card v-if="job.article_markdown" style="margin-bottom: 16px">
+          <template #header>
+            正文
+            <n-text depth="3" style="font-size: 12px">（保存后自动导出到 wechat-tech-articles/）</n-text>
+          </template>
+          <template #header-extra>
+            <n-space size="small">
+              <n-button size="small" @click="copyText(content, 'Markdown ')">复制 MD</n-button>
+              <n-button size="small" @click="copyText(job.article_html, '公众号 HTML ')">复制 HTML</n-button>
+            </n-space>
+          </template>
+          <n-tabs type="segment" default-value="edit">
+            <n-tab-pane name="edit" tab="编辑">
+              <n-input v-model:value="content" type="textarea" :rows="18" style="font-family: 'SF Mono', Menlo, monospace; font-size: 13px" />
+            </n-tab-pane>
+            <n-tab-pane name="preview" tab="预览">
+              <iframe :srcdoc="previewSrcdoc" style="width: 100%; height: 520px; border: 1px solid #333; border-radius: 8px; background: #fff" />
+            </n-tab-pane>
+          </n-tabs>
+          <n-button type="primary" style="margin-top: 12px" @click="saveFinal">保存终稿</n-button>
+        </n-card>
+
+        <!-- 段落重写 -->
+        <n-card v-if="job.sections.length > 0" title="段落改写" size="small" style="margin-bottom: 16px" collapsible>
+          <div v-for="sec in job.sections" :key="sec.id" style="margin-bottom: 12px">
+            <n-text strong style="font-size: 13px">{{ sec.title || sec.id }}</n-text>
+            <div style="display: flex; gap: 8px; margin-top: 4px">
+              <n-input
+                v-model:value="rewriteInstructions[sec.id]"
+                size="small"
+                placeholder="改写指令，例如：这一段更口语化，加一句过渡"
+                @keydown.enter="rewrite(sec.id)"
+              />
+              <n-button size="small" :loading="rewriting === sec.id" @click="rewrite(sec.id)">改写</n-button>
+            </div>
+          </div>
+        </n-card>
+
+        <!-- 配图 -->
+        <n-card v-if="job.images.length" title="素材配图" size="small" style="margin-bottom: 16px">
+          <n-space>
+            <n-image
+              v-for="im in job.images"
+              :key="im.web_path"
+              :src="im.web_path"
+              width="140"
+              style="border-radius: 8px"
+              object-fit="cover"
+            />
+          </n-space>
+        </n-card>
+
+        <!-- 反馈 -->
+        <n-card title="反馈（打分 + 评论会作为进化依据）" size="small" style="margin-bottom: 40px">
+          <n-rate v-model:value="feedbackRating" clearable />
+          <n-input v-model:value="feedbackComment" type="textarea" :rows="2" placeholder="哪里好 / 哪里不满意（可选）" style="margin-top: 8px" />
+          <n-button style="margin-top: 10px" :disabled="!feedbackRating" @click="submitFeedback">提交反馈</n-button>
+        </n-card>
+      </template>
+    </n-spin>
+  </div>
+</template>

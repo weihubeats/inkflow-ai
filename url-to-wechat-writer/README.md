@@ -1,107 +1,76 @@
 # URL to WeChat Writer
 
-输入 URL，自动生成微信公众号文章。支持博客、GitHub、Twitter/X 来源，支持多轮迭代优化和个人风格库。
-
-## 功能
-
-- **URL 抓取**：博客、GitHub（仓库/README/Issue/Release）、Twitter/X（降级为手动粘贴）
-- **多层抓取降级**：直连 → Medium JSON 接口 → Reader API（r.jina.ai）→ Wayback Machine → 手动粘贴，自动绕过 403/登录墙/反爬
-- **忠于素材生成**：写段时把原文全文注入 prompt，理解阶段抽取原文真实数据白名单，并过滤风格库中逼模型编造数据的规则
-- **图片自动下载**：素材里的配图自动下载到 `data/images/<job>/`，生成时以 `![配图]` 贴进正文，网页通过 `/images` 路由预览，HTML 渲染为 `<img>`
-- **自动导出到目录**：生成完成/保存最终稿后，自动把 Markdown 写入 `ARTICLE_OUTPUT_DIR`（默认 `../wechat-tech-articles`），配图复制到该目录的 `images/` 子目录并改写为相对路径引用；任务详情页可手动「导出到目录」，删除任务时自动清理导出文件
-- **AI 生成**：理解素材 → 设计大纲 → 分段生成 → 10 个候选标题 → 组装文章
-- **多轮迭代**：可逐段重写，支持修改意见持续优化
-- **风格库**：导入历史文章目录，建立个人风格库，生成时自动注入风格上下文
-- **反馈进化**：提交评分和意见，定期自动总结风格规则，提升生成质量
-- **公众号 HTML**：输出带 inline style 的 HTML，可直接粘贴到公众号编辑器
-- **Mock 模式**：无需 API Key 即可本地运行测试
+把一个链接（GitHub 仓库 / 博客文章 / 推文）变成一篇「小奏技术」风格的微信公众号文章：
+自动抓取 → 解析 → LLM 理解与创作 → 标题候选 → 在线编辑 → 导出 Markdown + 配图到 `../wechat-tech-articles/`。
 
 ## 快速开始
 
 ```bash
-# 1. 安装
+# 1) 后端（Python 3.11+）
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
+uvicorn app.main:app --reload        # http://127.0.0.1:8000
 
-# 2. 配置（可选，默认 mock 模式无需配置）
-cp .env.example .env
-# 编辑 .env 填入 API Key
+# 2) 前端（Node 18+，首次或前端代码改动时）
+cd frontend && npm install && npm run build && cd ..
 
-# 3. 启动
-uvicorn app.main:app --reload
-
-# 4. 打开 http://127.0.0.1:8000
+# 3) 打开 http://127.0.0.1:8000 即可使用（后端直接托管前端构建产物）
 ```
 
-## Mock 模式（无 API Key）
+不配置任何 API Key 也能跑：默认 `LLM_PROVIDER=mock`，全流程可体验（生成的是模拟文章）。
 
-默认 `LLM_PROVIDER=mock`，使用模拟 LLM 返回结构化响应。无需任何 API Key 即可完整体验所有功能。
+前端开发模式（改前端代码时用，支持热更新）：
 
-## 配置真实 LLM
-
-```env
-LLM_PROVIDER=openai
-LLM_API_KEY=sk-xxx
-LLM_BASE_URL=https://api.deepseek.com/v1
-LLM_MODEL=deepseek-chat
+```bash
+cd frontend && npm run dev           # http://localhost:5173，/api 代理到 8000
 ```
 
-支持任意 OpenAI 兼容 API（DeepSeek / Claude / 火山引擎等）。
+## 功能
 
-## 使用流程
+- **任务台**：提交链接自动生成文章；实时进度（抓取→解析→配图→理解→大纲→正文→标题→组装→导出）；排队/优先级/取消/重试。
+- **生成模式**：`创作`（理解素材后按公众号风格重写）/ `忠实译`（逐段忠实转成中文，不改编不删减）。
+- **抓取降级链**：直连抓取 → Medium JSON → Reader API（r.jina.ai）→ Wayback 存档 → 手动粘贴正文。
+- **任务详情**：标题候选打分选择、Markdown 编辑、公众号 HTML 预览/复制、段落改写、素材配图、导出。
+- **自动导出**：生成/保存终稿后自动把 Markdown 写入 `ARTICLE_OUTPUT_DIR`（默认 `../wechat-tech-articles/`），配图复制到其 `images/` 子目录并改写为相对路径。
+- **风格工场**：
+  - *风格规则*：可开关的写作规则，注入每次生成（自动过滤逼模型编造数据的规则）；
+  - *语料库*：导入本地历史文章，向量化检索相似片段作为风格参考；
+  - *进化*：根据反馈打分自动沉淀新规则；
+  - *范文提炼*：贴几篇范文 URL，AI 提炼风格规则。
+- **设置**：AI 服务（任意 OpenAI 兼容接口，内置 SenseNova/DeepSeek/智谱/Moonshot/通义/OpenAI/SiliconFlow/Ollama 预设与连通性测试）、抓取、生成与品牌（署名/页脚/导出目录）。所有配置保存到数据库立即生效，无需重启；未配置的键回退 `.env` 默认值。Prompt 模板（`app/prompts/*.j2`）支持在线编辑，保存即生效。
 
-1. **首页** → 输入 URL → 提交生成
-2. **任务列表** → 查看所有任务状态
-3. **任务详情** → 选择标题 → 编辑正文 → 逐段重写 → 提交反馈
-4. **文章库** → 导入本地文章目录 → 建立风格库
-5. **设置** → 管理风格规则 → 手动触发进化
+## 配置
+
+两档配置，同一份键名（见 `.env.example` 与设置页）：
+
+| 层 | 说明 |
+|---|---|
+| `.env` / 环境变量 | 启动默认值；`DATABASE_URL`、`IMAGE_DIR` 等进程级配置只能在这里改 |
+| Web 设置页 → 数据库 | 运行时覆盖，保存即生效；清空某项并保存即回退 `.env` |
+
+数据库覆盖优先于 `.env`（例如设置页里配过的 API Key 优先于 `.env` 里的）。
+
+## 架构
+
+见 [docs/architecture.md](docs/architecture.md)。要点：
+
+```
+app/
+├── core/          # 配置注册表 / 常量唯一来源 / 错误 / 工具
+├── models/        # SQLModel 实体（SQLite，Alembic 迁移）
+├── api/           # /api/v1 纯 JSON REST（meta / jobs / style / settings）
+├── services/
+│   ├── pipeline/  # 编排 + 抓取/解析/生成/组装/导出各阶段
+│   ├── llm/       # Provider（mock / OpenAI 兼容），服务商重试怪癖由模型目录 profile 驱动
+│   ├── style/     # 风格规则 / 语料库 / 反馈 / 进化 / 范文提炼
+│   └── queue.py   # 优先级队列 + 守护线程池
+├── prompts/       # Jinja2 模板（可按来源类型覆盖：outline.github.j2）
+frontend/          # Vue 3 + Naive UI + Pinia 单页应用
+tests/             # pytest（mock provider，无需网络）
+```
 
 ## 测试
 
 ```bash
-pytest
-# 41 passed
+pytest            # 全部 mock，离线可跑
 ```
-
-## 技术栈
-
-- Python 3.11+ / FastAPI / SQLModel / SQLite
-- Jinja2 + HTMX + Tailwind CDN（无前端构建）
-- trafilatura + BeautifulSoup 内容提取
-- 本地 JSONL + numpy 向量存储
-- FastAPI BackgroundTasks 异步任务
-
-## 项目结构
-
-```
-app/
-  main.py              # FastAPI 应用入口
-  config.py            # pydantic-settings 配置
-  database.py          # SQLModel 数据库
-  models.py            # 数据模型
-  schemas.py           # Pydantic 请求/响应
-  utils.py             # Markdown → 公众号 HTML 等工具
-  services/
-    url_service.py     # URL 识别与安全
-    fetcher.py         # 博客/GitHub/Twitter 抓取
-    parser.py          # 内容解析
-    llm.py             # LLM Provider 抽象层
-    embedding.py       # Embedding Provider
-    vector_store.py    # 本地向量存储
-    style_service.py   # 风格库服务
-    generator.py       # 文章生成器
-    job_service.py     # 任务服务
-    feedback_service.py # 反馈服务
-    evolution_service.py # 自动进化
-  api/                 # FastAPI 路由
-  templates/           # Jinja2 模板
-  prompts/             # Jinja2 prompt 模板
-```
-
-## 限制
-
-- Twitter/X 自动抓取未实现，需手动粘贴正文
-- 仅支持 OpenAI 兼容 API 格式
-- 向量检索使用简单余弦相似度，无向量数据库
-- 默认 SQLite 单文件存储，不支持高并发写入
-- 被登录墙/反爬拦截且降级链全部失败的文章，需手动粘贴正文（r.jina.ai 免费但限流，可配 `READER_API_KEY` 或用自建 Reader 服务）
