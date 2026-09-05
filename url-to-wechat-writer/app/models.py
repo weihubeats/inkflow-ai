@@ -178,6 +178,15 @@ class EvolutionRun(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class AppSetting(SQLModel, table=True):
+    """运行时可编辑的应用配置（key-value），如 AI 模型的 token / 模型名。
+    保存后立即生效，无需重启；未保存的键回退到 .env 中的默认值。"""
+    __tablename__ = "app_settings"
+    key: str = Field(primary_key=True)
+    value: str = Field(default="")
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
 class TrendingRepo(SQLModel, table=True):
     __tablename__ = "trending_repos"
     id: Optional[int] = Field(default=None, primary_key=True)

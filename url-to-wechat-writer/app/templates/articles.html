@@ -57,9 +57,13 @@
 </table>
 
 <script>
+function esc(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
 function categoryBadge(c) {
   if (!c) return '';
-  return `<span class="text-xs bg-indigo-900 px-1.5 py-0.5 rounded">${c}</span>`;
+  return `<span class="text-xs bg-indigo-900 px-1.5 py-0.5 rounded">${esc(c)}</span>`;
 }
 
 function loadArticles() {
@@ -74,9 +78,9 @@ function loadArticles() {
     tbody.innerHTML = articles.map(a => `
       <tr class="border-b border-gray-800">
         <td class="py-2">${a.id}</td>
-        <td class="py-2">${a.title}</td>
+        <td class="py-2">${esc(a.title)}</td>
         <td class="py-2">${categoryBadge(a.category)}</td>
-        <td class="py-2 max-w-xs truncate text-gray-400">${a.file_path || '-'}</td>
+        <td class="py-2 max-w-xs truncate text-gray-400" title="${esc(a.file_path || '')}">${esc(a.file_path || '-')}</td>
         <td class="py-2">${a.score}</td>
         <td class="py-2 text-gray-400">${new Date(a.created_at).toLocaleString('zh-CN', {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit'})}</td>
       </tr>`).join('');

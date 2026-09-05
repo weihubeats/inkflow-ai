@@ -14,33 +14,41 @@
       <th class="text-left py-2">优先级</th>
       <th class="text-left py-2">评分</th>
       <th class="text-left py-2">创建时间</th>
-      <th class="text-left py-2"></th>
+      <th class="text-left py-2">操作</th>
     </tr>
   </thead>
   <tbody id="jobs-table">
     {% for job in jobs %}
     <tr class="border-b border-gray-800 hover:bg-gray-800">
       <td class="py-2">{{ job.id }}</td>
-      <td class="py-2 max-w-xs truncate">{{ job.source.url if job.source else "" }}</td>
+      <td class="py-2 max-w-xs truncate" title="{{ job.source.url if job.source else "" }}">{{ job.source.url if job.source else "" }}</td>
       <td class="py-2"><span class="px-2 py-0.5 bg-gray-700 rounded text-xs">{{ job.source.source_type if job.source else "" }}</span></td>
       <td class="py-2">
         <span class="px-2 py-0.5 rounded text-xs {% if job.status == 'done' %}bg-green-700{% elif job.status == 'failed' %}bg-red-700{% elif job.status == 'processing' %}bg-yellow-700{% elif job.status == 'cancelled' %}bg-gray-600{% else %}bg-gray-700{% endif %}">
           {{ job.status }}
         </span>
       </td>
+      <td class="py-2 text-xs text-gray-400">{{ (job.progress_json or {}).get('label', '-') }}</td>
       <td class="py-2 text-gray-400">{{ job.priority if job.priority else "-" }}</td>
       <td class="py-2">{{ job.rating if job.rating else "-" }}</td>
       <td class="py-2 text-gray-400">{{ job.created_at | local_time }}</td>
-      <td class="py-2"><a href="/jobs/{{ job.id }}" class="text-indigo-400 hover:text-indigo-300">查看</a></td>
+      <td class="py-2 whitespace-nowrap">
+        <a href="/jobs/{{ job.id }}" class="text-indigo-400 hover:text-indigo-300">查看</a>
+        <button onclick="deleteJob({{ job.id }})" class="ml-3 text-red-400 hover:text-red-300" title="删除任务">删除</button>
+      </td>
     </tr>
     {% endfor %}
     {% if not jobs %}
-    <tr><td colspan="8" class="py-6 text-center text-gray-500">暂无任务，去首页提交一个 URL</td></tr>
+    <tr><td colspan="9" class="py-6 text-center text-gray-500">暂无任务，去首页提交一个 URL</td></tr>
     {% endif %}
   </tbody>
 </table>
 
 <script>
+function esc(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
 function loadJobs() {
   fetch('/api/jobs').then(r => r.json()).then(jobs => {
     const tbody = document.getElementById('jobs-table');
@@ -48,10 +56,10 @@ function loadJobs() {
     tbody.innerHTML = jobs.map(j => `
       <tr class="border-b border-gray-800 hover:bg-gray-800">
         <td class="py-2">${j.id}</td>
-        <td class="py-2 max-w-xs truncate">${j.url}</td>
-        <td class="py-2"><span class="px-2 py-0.5 bg-gray-700 rounded text-xs">${j.source_type}</span></td>
-        <td class="py-2"><span class="px-2 py-0.5 rounded text-xs ${j.status==='done'?'bg-green-700':j.status==='failed'?'bg-red-700':j.status==='processing'?'bg-yellow-700':j.status==='cancelled'?'bg-gray-600':'bg-gray-700'}">${j.status}</span></td>
-        <td class="py-2 text-xs text-gray-400">${(j.progress && j.progress.label) || '-'}</td>
+        <td class="py-2 max-w-xs truncate" title="${esc(j.url)}">${esc(j.url)}</td>
+        <td class="py-2"><span class="px-2 py-0.5 bg-gray-700 rounded text-xs">${esc(j.source_type)}</span></td>
+        <td class="py-2"><span class="px-2 py-0.5 rounded text-xs ${j.status==='done'?'bg-green-700':j.status==='failed'?'bg-red-700':j.status==='processing'?'bg-yellow-700':j.status==='cancelled'?'bg-gray-600':'bg-gray-700'}">${esc(j.status)}</span></td>
+        <td class="py-2 text-xs text-gray-400">${esc((j.progress && j.progress.label) || '-')}</td>
         <td class="py-2 text-gray-400">${j.priority || '-'}</td>
         <td class="py-2">${j.rating || '-'}</td>
         <td class="py-2 text-gray-400">${new Date(j.created_at).toLocaleString('zh-CN', {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit'})}</td>

@@ -10,6 +10,7 @@ from app.api.routes_pages import router as pages_router
 from app.api.routes_jobs import router as jobs_router
 from app.api.routes_articles import router as articles_router
 from app.api.routes_settings import router as settings_router
+from app.api.routes_ai_config import router as ai_config_router
 from app.api.routes_evolution import router as evolution_router
 from app.api.routes_prompts import router as prompts_router
 from app.api.routes_style_import import router as style_import_router
@@ -36,6 +37,7 @@ app.include_router(pages_router)
 app.include_router(jobs_router)
 app.include_router(articles_router)
 app.include_router(settings_router)
+app.include_router(ai_config_router)
 app.include_router(evolution_router)
 app.include_router(prompts_router)
 app.include_router(style_import_router)

@@ -7,7 +7,7 @@
 
   <div id="source-badge" class="mb-3 text-xs text-gray-500"></div>
 
-  <form action="/jobs" method="post">
+  <form action="/jobs" method="post" onsubmit="return submitOnce(this)">
     <div class="mb-5">
       <label class="block text-sm mb-1 text-gray-300">链接 *</label>
       <input type="text" name="url" id="url-input" required
@@ -58,6 +58,18 @@
 </div>
 
 <script>
+// 提交后禁用按钮并给出反馈，防止双击重复创建任务
+function submitOnce(form) {
+  if (form.dataset.submitting === '1') return false;
+  form.dataset.submitting = '1';
+  var btn = form.querySelector('button[type="submit"]');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '已提交，正在创建任务…';
+  }
+  return true;
+}
+
 function detectSource() {
   var url = document.getElementById('url-input').value.trim().toLowerCase();
   var badge = document.getElementById('source-badge');

@@ -132,15 +132,16 @@ class MockLLMProvider(BaseLLMProvider):
 
 class OpenAICompatibleLLMProvider(BaseLLMProvider):
     def __init__(self, base_url: str = "", api_key: str = "", model: str = "", timeout: int = 300,
-                 retry_attempts: int = 3, retry_backoff: float = 1.0):
+                 retry_attempts: int = 3, retry_backoff: float = 1.0, max_tokens: int = 4000):
         if not api_key:
             raise RuntimeError("LLM_API_KEY is required for OpenAI-compatible provider")
-        self.base_url = base_url
+        self.base_url = (base_url or "https://api.openai.com/v1").rstrip("/")
         self.api_key = api_key
         self.model = model
         self._timeout = timeout
         self._retry_attempts = max(1, retry_attempts)
         self._retry_backoff = retry_backoff
+        self._max_tokens = max_tokens
 
     def complete(self, request: LLMRequest) -> str:
         import time as _time
@@ -148,7 +149,7 @@ class OpenAICompatibleLLMProvider(BaseLLMProvider):
         system = request.get("system", "")
         prompt = request.get("prompt", "")
         temperature = request.get("temperature", 0.7)
-        max_tokens = request.get("max_tokens", 4000)
+        max_tokens = request.get("max_tokens", self._max_tokens)
 
         messages = []
         if system:
@@ -256,17 +257,35 @@ class OpenAICompatibleLLMProvider(BaseLLMProvider):
 
 
 def get_llm_provider() -> BaseLLMProvider:
-    from app.config import settings
-    if settings.LLM_PROVIDER == "openai":
+    """按运行时 AI 配置（AI 配置页保存值优先，否则 .env）构造 provider。"""
+    from app.services.app_settings_service import get_ai_config
+
+    config = get_ai_config()
+    if config["LLM_PROVIDER"] == "openai":
         return OpenAICompatibleLLMProvider(
-            base_url=settings.LLM_BASE_URL or "https://api.openai.com/v1",
-            api_key=settings.LLM_API_KEY,
-            model=settings.LLM_MODEL,
-            timeout=settings.LLM_TIMEOUT,
-            retry_attempts=settings.LLM_RETRY_ATTEMPTS,
-            retry_backoff=settings.LLM_RETRY_BACKOFF,
+            base_url=config["LLM_BASE_URL"] or "https://api.openai.com/v1",
+            api_key=config["LLM_API_KEY"],
+            model=config["LLM_MODEL"],
+            timeout=_to_int(config["LLM_TIMEOUT"], 300),
+            retry_attempts=_to_int(config["LLM_RETRY_ATTEMPTS"], 3),
+            retry_backoff=_to_float(config["LLM_RETRY_BACKOFF"], 1.0),
+            max_tokens=_to_int(config["LLM_MAX_TOKENS"], 4000),
         )
     return MockLLMProvider()
+
+
+def _to_int(value: str, default: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _to_float(value: str, default: float) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
 
 
 def load_json_from_llm(text: str) -> dict:

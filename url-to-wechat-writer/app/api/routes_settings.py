@@ -15,16 +15,20 @@ def list_style_rules(session: Session = Depends(get_db)):
 
 
 @router.post("/settings/style-rules")
-def add_style_rule(request: Request, session: Session = Depends(get_db)):
-    data = request.query_params
-    rule = data.get("rule", "").strip()
+async def add_style_rule(request: Request, session: Session = Depends(get_db)):
+    # 兼容 body 表单和 query string 两种传参方式
+    form = await request.form()
+    params = {k: v for k, v in form.items()}
+    for k, v in request.query_params.items():
+        params.setdefault(k, v)
+    rule = str(params.get("rule", "")).strip()
     if not rule:
         return RedirectResponse(url="/settings")
     try:
-        weight = float(data.get("weight", 1.0))
+        weight = float(params.get("weight", 1.0))
     except ValueError:
         weight = 1.0
-    category = data.get("category", "").strip() or None
+    category = str(params.get("category", "")).strip() or None
     sr = StyleRule(rule=rule, weight=weight, source="manual", category=category)
     session.add(sr)
     session.commit()

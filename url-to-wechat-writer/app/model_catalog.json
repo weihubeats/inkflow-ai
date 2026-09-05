@@ -1,0 +1,147 @@
+{
+  "$comment": "AI 服务商与模型预设目录（通用配置）：AI 配置页的「服务商预设」「模型建议」都由本文件驱动。新增/修改服务商或模型只需编辑本文件并保存，页面刷新即生效（接口实时读取，无需重启服务）。chat_models / embedding_models 仅为常用建议，输入框始终允许填写任意模型名。base_urls 数组第一项视为该服务商的推荐地址。",
+  "providers": [
+    {
+      "key": "sensenova",
+      "name": "SenseNova 日日新（商汤）",
+      "base_urls": [
+        { "url": "https://token.sensenova.cn/v1", "note": "6.7 系列智能体模型网关（推荐）" },
+        { "url": "https://api.sensenova.cn/compatible-mode/v2", "note": "官方 OpenAI 兼容模式（SenseChat / V6.5 系列）" }
+      ],
+      "chat_models": [
+        { "id": "sensenova-6.7-flash-lite", "label": "6.7 Flash Lite · 轻量多模态智能体，token 效率高，支持思考模式" },
+        { "id": "SenseNova-V6.5-Pro", "label": "V6.5 Pro · 128K 上下文，多模态旗舰" },
+        { "id": "SenseNova-V6.5-Turbo", "label": "V6.5 Turbo · 128K 上下文，高性价比" },
+        { "id": "SenseNova-V6-Pro", "label": "V6 Pro · 多模态" },
+        { "id": "SenseChat-5", "label": "SenseChat-5 · 128K 上下文，通用对话" },
+        { "id": "SenseChat-Turbo", "label": "SenseChat Turbo · 低价快速" },
+        { "id": "SenseChat-5-Cantonese", "label": "SenseChat-5 粤语版 · 32K" },
+        { "id": "SenseChat-Vision", "label": "SenseChat Vision · 图片理解" }
+      ],
+      "embedding_models": [],
+      "docs_url": "https://platform.sensenova.cn/docs",
+      "notes": "6.7 系列走 token.sensenova.cn/v1；SenseChat / V6.5 系列走 api.sensenova.cn/compatible-mode/v2，两套网关模型不通用。官方兼容模式暂未列出 embedding 模型。"
+    },
+    {
+      "key": "deepseek",
+      "name": "DeepSeek 深度求索",
+      "base_urls": [
+        { "url": "https://api.deepseek.com/v1", "note": "官方" }
+      ],
+      "chat_models": [
+        { "id": "deepseek-chat", "label": "V3 系列 · 通用对话，高性价比" },
+        { "id": "deepseek-reasoner", "label": "R1 系列 · 深度推理" }
+      ],
+      "embedding_models": [],
+      "docs_url": "https://api-docs.deepseek.com/zh-cn/",
+      "notes": "暂无 embedding 接口。"
+    },
+    {
+      "key": "zhipu",
+      "name": "智谱 GLM",
+      "base_urls": [
+        { "url": "https://open.bigmodel.cn/api/paas/v4", "note": "官方" }
+      ],
+      "chat_models": [
+        { "id": "glm-4.5", "label": "GLM-4.5 · 旗舰，带思考能力" },
+        { "id": "glm-4.5-air", "label": "GLM-4.5 Air · 轻量版" },
+        { "id": "glm-4-flash", "label": "GLM-4 Flash · 免费" },
+        { "id": "glm-4-plus", "label": "GLM-4 Plus" }
+      ],
+      "embedding_models": [
+        { "id": "embedding-3", "label": "embedding-3 · 2048 维" }
+      ],
+      "docs_url": "https://docs.bigmodel.cn/cn/guide/start/model-overview",
+      "notes": ""
+    },
+    {
+      "key": "moonshot",
+      "name": "Moonshot Kimi",
+      "base_urls": [
+        { "url": "https://api.moonshot.cn/v1", "note": "官方" }
+      ],
+      "chat_models": [
+        { "id": "kimi-k2-0905-preview", "label": "K2 · 最新旗舰" },
+        { "id": "kimi-k2-turbo-preview", "label": "K2 Turbo · 更快" },
+        { "id": "moonshot-v1-128k", "label": "moonshot-v1-128k · 长文本" },
+        { "id": "moonshot-v1-8k", "label": "moonshot-v1-8k" }
+      ],
+      "embedding_models": [],
+      "docs_url": "https://platform.moonshot.cn/docs",
+      "notes": "暂无 embedding 接口。"
+    },
+    {
+      "key": "dashscope",
+      "name": "阿里通义千问",
+      "base_urls": [
+        { "url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "note": "官方 OpenAI 兼容模式" }
+      ],
+      "chat_models": [
+        { "id": "qwen-max", "label": "Qwen Max · 旗舰" },
+        { "id": "qwen-plus", "label": "Qwen Plus · 均衡" },
+        { "id": "qwen-turbo", "label": "Qwen Turbo · 快速" },
+        { "id": "qwen-long", "label": "Qwen Long · 超长文本" }
+      ],
+      "embedding_models": [
+        { "id": "text-embedding-v4", "label": "text-embedding-v4" },
+        { "id": "text-embedding-v3", "label": "text-embedding-v3" }
+      ],
+      "docs_url": "https://help.aliyun.com/zh/model-studio/",
+      "notes": ""
+    },
+    {
+      "key": "openai",
+      "name": "OpenAI",
+      "base_urls": [
+        { "url": "https://api.openai.com/v1", "note": "官方" }
+      ],
+      "chat_models": [
+        { "id": "gpt-4o", "label": "GPT-4o" },
+        { "id": "gpt-4o-mini", "label": "GPT-4o mini · 高性价比" },
+        { "id": "gpt-4.1", "label": "GPT-4.1" },
+        { "id": "o4-mini", "label": "o4-mini · 推理" }
+      ],
+      "embedding_models": [
+        { "id": "text-embedding-3-small", "label": "text-embedding-3-small · 1536 维" },
+        { "id": "text-embedding-3-large", "label": "text-embedding-3-large · 3072 维" }
+      ],
+      "docs_url": "https://platform.openai.com/docs",
+      "notes": "国内需自行解决网络访问。"
+    },
+    {
+      "key": "siliconflow",
+      "name": "SiliconFlow 硅基流动（开源模型聚合）",
+      "base_urls": [
+        { "url": "https://api.siliconflow.cn/v1", "note": "官方" }
+      ],
+      "chat_models": [
+        { "id": "deepseek-ai/DeepSeek-V3", "label": "DeepSeek V3" },
+        { "id": "Qwen/Qwen2.5-72B-Instruct", "label": "Qwen2.5 72B" },
+        { "id": "THUDM/glm-4-9b-chat", "label": "GLM-4 9B" }
+      ],
+      "embedding_models": [
+        { "id": "BAAI/bge-m3", "label": "BGE-M3 · 多语言，1024 维" },
+        { "id": "BAAI/bge-large-zh-v1.5", "label": "BGE large 中文" }
+      ],
+      "docs_url": "https://docs.siliconflow.cn/cn/",
+      "notes": "一个 Key 调用多种开源模型，embedding 选择丰富。"
+    },
+    {
+      "key": "ollama",
+      "name": "Ollama（本机部署）",
+      "base_urls": [
+        { "url": "http://localhost:11434/v1", "note": "本机默认端口" }
+      ],
+      "chat_models": [
+        { "id": "qwen2.5", "label": "示例：qwen2.5（以本机安装为准）" },
+        { "id": "llama3.1", "label": "示例：llama3.1" }
+      ],
+      "embedding_models": [
+        { "id": "nomic-embed-text", "label": "示例：nomic-embed-text" },
+        { "id": "bge-m3", "label": "示例：bge-m3" }
+      ],
+      "docs_url": "https://github.com/ollama/ollama/blob/main/docs/openai.md",
+      "notes": "模型取决于本机安装，运行 ollama list 查看；无需 API Key（可随意填一个非空字符串）。"
+    }
+  ]
+}

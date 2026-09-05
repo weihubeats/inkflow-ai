@@ -65,11 +65,14 @@ class OpenAIEmbeddingProvider(BaseEmbeddingProvider):
 
 
 def get_embedding_provider() -> BaseEmbeddingProvider:
-    from app.config import settings
-    if settings.EMBEDDING_PROVIDER == "openai":
+    """按运行时 AI 配置（AI 配置页保存值优先，否则 .env）构造 provider。"""
+    from app.services.app_settings_service import get_ai_config
+
+    config = get_ai_config()
+    if config["EMBEDDING_PROVIDER"] == "openai":
         return OpenAIEmbeddingProvider(
-            base_url=settings.EMBEDDING_BASE_URL or "https://api.openai.com/v1",
-            api_key=settings.EMBEDDING_API_KEY,
-            model=settings.EMBEDDING_MODEL,
+            base_url=config["EMBEDDING_BASE_URL"] or "https://api.openai.com/v1",
+            api_key=config["EMBEDDING_API_KEY"],
+            model=config["EMBEDDING_MODEL"],
         )
     return MockEmbeddingProvider()

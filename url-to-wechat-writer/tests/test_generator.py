@@ -144,7 +144,7 @@ def test_generator_uses_category_specific_prompt(session):
     assert (job.understand_json or {}).get("category") == "tech_share"
 
 
-def test_outline_prompt_uses_real_source_type_for_github(session):
+def test_outline_prompt_uses_real_source_type_and_category_for_github(session):
     source, job = _make_test_data(session)
     source.source_type = SourceType.github.value
     session.add(source)
@@ -157,7 +157,63 @@ def test_outline_prompt_uses_real_source_type_for_github(session):
     rendered = (job.prompts_used_json or {}).get("rendered_prompts", {})
     assert "来源类型：github" in rendered.get("understand", "")
     assert "来源类型：github" in rendered.get("outline", "")
+    assert "素材分类：tech_share" in rendered.get("outline", "")
+
+
+def test_outline_prompt_switches_to_repo_review_for_github_repo_category(session):
+    source, job = _make_test_data(session)
+    source.source_type = SourceType.github.value
+    session.add(source)
+    session.commit()
+
+    from app.services.llm import MockLLMProvider
+
+    original_understand = MockLLMProvider.complete
+
+    def _understand_as_repo(self, request):
+        if request.get("task") == "understand":
+            import json as _json
+
+            return _json.dumps({
+                "summary": "这是一篇关于该素材的模拟摘要，用于测试和验证生成流程。",
+                "key_points": ["第一个关键信息点", "第二个关键信息点", "第三个关键信息点"],
+                "angles": [{"name": "技术解读", "reason": "适合开发者读者"}],
+                "recommended_angle": "技术解读",
+                "category": "github_repo",
+            })
+        return original_understand(self, request)
+
+    MockLLMProvider.complete = _understand_as_repo
+    try:
+        GeneratorService().process_job(job.id)
+    finally:
+        MockLLMProvider.complete = original_understand
+
+    session.expire_all()
+    job = session.get(GenerationJob, job.id)
+    rendered = (job.prompts_used_json or {}).get("rendered_prompts", {})
+    assert "素材分类：github_repo" in rendered.get("outline", "")
     assert "使用教程" in rendered.get("outline", "")
+
+
+def test_article_prompt_branches_by_category():
+    from app.services.generator import _jinja_env
+
+    ctx = dict(
+        title="t", summary="s", key_points=["a"], angle="角度", sections=[],
+        style_context="", user_requirements="无特殊要求", source_content="c",
+        key_data=[], source_url="https://github.com/a/b", source_type="github",
+        brand_name="小奏技术",
+    )
+    repo = _jinja_env.get_template("article.j2").render(**ctx, category="github_repo")
+    assert "使用教程" in repo
+
+    news = _jinja_env.get_template("article.j2").render(**ctx, category="hot_news")
+    assert "参考链接与引用" in news
+    assert "使用教程" not in news
+
+    generic = _jinja_env.get_template("article.j2").render(**ctx, category="")
+    assert "参考链接与引用" in generic
 
 
 def test_normalize_article_strips_fabricated_copyright_and_adds_brand_footer():

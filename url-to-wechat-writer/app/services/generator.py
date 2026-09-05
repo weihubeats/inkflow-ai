@@ -370,6 +370,7 @@ class GeneratorService:
         prompt = tpl.render(title=title, summary=summary, key_points=key_points, source_type=source_type,
                             user_requirements=user_req or "无特殊要求", style_context=style_context,
                             source_content=(source_content or "")[:6000], source_url=source_url,
+                            category=category or "",
                             brand_name=settings.WECHAT_ACCOUNT_NAME)
         self._record_rendered("outline", prompt)
         response = self.llm.complete({"task": "outline", "prompt": prompt, "temperature": 0.7, "expect_json": True})
@@ -433,7 +434,7 @@ class GeneratorService:
                             sections=sections, style_context=style_context,
                             user_requirements=user_req or "无特殊要求",
                             source_content=(source_content or "")[:15000], key_data=key_data or [],
-                            source_url=source_url, source_type=source_type,
+                            source_url=source_url, source_type=source_type, category=category or "",
                             brand_name=settings.WECHAT_ACCOUNT_NAME)
         self._record_rendered("article", prompt)
         try:
