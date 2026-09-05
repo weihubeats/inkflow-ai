@@ -1,4 +1,4 @@
-from app.services.url_service import normalize_url, detect_source_type, is_safe_url, url_hash, parse_github_url
+from app.services.pipeline.urls import normalize_url, detect_source_type, is_safe_url, url_hash, parse_github_url
 
 
 def test_normalize_url():

@@ -1,10 +1,10 @@
 from pathlib import Path
 from unittest.mock import patch
 
-from app.config import settings
+from app.core.config import settings
 from app.models import Source
-from app.services.image_service import extract_image_urls, download_images
-from app.services.parser import parse_source
+from app.services.pipeline.images import extract_image_urls, download_images
+from app.services.pipeline.parse import parse_source
 
 
 def test_extract_image_urls_from_html():
@@ -66,7 +66,7 @@ def test_download_images_skips_failure(tmp_path, monkeypatch):
 
         return Ctx()
 
-    import app.services.image_service as ims
+    import app.services.pipeline.images as ims
     monkeypatch.setattr(ims.httpx, "Client", fake_client)
 
     out = download_images(["https://cdn.example.com/ok.png", "https://cdn.example.com/broken.png"], tmp_path)
@@ -78,7 +78,7 @@ def test_download_images_skips_failure(tmp_path, monkeypatch):
 def test_download_svg_keeps_svg_extension(tmp_path, monkeypatch):
     from pathlib import Path
 
-    import app.services.image_service as ims
+    import app.services.pipeline.images as ims
 
     def fake_client(*a, **k):
         class R:

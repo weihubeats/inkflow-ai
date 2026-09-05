@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from app.config import settings
+from app.core.config import settings
 from app.models import (
     FetchStatus,
     GenerationJob,
@@ -10,12 +10,12 @@ from app.models import (
     SourceType,
     TitleCandidate,
 )
-from app.services.export_service import (
+from app.services.pipeline.export import (
     _safe_filename,
     export_article,
     remove_exported_article,
 )
-from app.services.generator import save_final_content
+from app.services.jobs import save_final_content
 from tests.conftest import _unique_hash
 
 

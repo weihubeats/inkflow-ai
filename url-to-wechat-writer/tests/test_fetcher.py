@@ -1,6 +1,6 @@
 from unittest.mock import MagicMock, patch
 
-from app.services.fetcher import BlogFetcher, GithubFetcher, TwitterFetcher, get_fetcher
+from app.services.pipeline.fetch import BlogFetcher, GithubFetcher, TwitterFetcher, get_fetcher
 
 
 def test_blog_fetcher_manual_override():
@@ -13,7 +13,7 @@ def test_blog_fetcher_manual_override():
 
 def test_blog_fetcher_direct_success():
     fetcher = BlogFetcher()
-    with patch("app.services.fetcher.httpx.Client") as mock_client:
+    with patch("app.services.pipeline.fetch.httpx.Client") as mock_client:
         resp = MagicMock()
         resp.raise_for_status = MagicMock()
         resp.text = "<html><body><article><p>direct content</p></article></body></html>"
@@ -39,7 +39,7 @@ def test_blog_fetcher_medium_json_fallback():
         responses.append(url)
         return resp
 
-    with patch("app.services.fetcher.httpx.Client") as mock_client:
+    with patch("app.services.pipeline.fetch.httpx.Client") as mock_client:
         mock_client.return_value.__enter__.return_value.get.side_effect = fake_get
         result = fetcher.fetch("https://medium.com/@user/how-kafka-works-123")
     assert result.fetch_status == "fetched"
@@ -62,7 +62,7 @@ def test_blog_fetcher_reader_fallback():
             resp.text = ""
         return resp
 
-    with patch("app.services.fetcher.httpx.Client") as mock_client:
+    with patch("app.services.pipeline.fetch.httpx.Client") as mock_client:
         mock_client.return_value.__enter__.return_value.get.side_effect = fake_get
         result = fetcher.fetch("https://blocked.example/article")
     assert result.fetch_status == "fetched"
@@ -86,7 +86,7 @@ def test_blog_fetcher_wayback_fallback():
             resp.text = ""
         return resp
 
-    with patch("app.services.fetcher.httpx.Client") as mock_client:
+    with patch("app.services.pipeline.fetch.httpx.Client") as mock_client:
         mock_client.return_value.__enter__.return_value.get.side_effect = fake_get
         result = fetcher.fetch("https://gone.example/post")
     assert result.fetch_status == "fetched"
@@ -103,7 +103,7 @@ def test_blog_fetcher_all_fallback_fail_manual_required():
         resp.text = ""
         return resp
 
-    with patch("app.services.fetcher.httpx.Client") as mock_client:
+    with patch("app.services.pipeline.fetch.httpx.Client") as mock_client:
         mock_client.return_value.__enter__.return_value.get.side_effect = fake_get
         result = fetcher.fetch("https://blocked.example/article")
     assert result.fetch_status == "manual_required"
@@ -136,7 +136,8 @@ def test_fetcher_factory():
     assert isinstance(f, BlogFetcher)
 
 
-def test_github_fetcher_match():
-    fetcher = GithubFetcher()
-    assert fetcher.match("https://github.com/owner/repo") is True
-    assert fetcher.match("https://example.com") is False
+def test_fetcher_selection_by_url_type():
+    # v2 起 fetcher 不再暴露 match()，选型统一走 get_fetcher（内部按来源类型判断）
+    assert isinstance(get_fetcher("https://github.com/owner/repo"), GithubFetcher)
+    assert isinstance(get_fetcher("https://example.com"), BlogFetcher)
+    assert not isinstance(get_fetcher("https://example.com"), GithubFetcher)

@@ -5,7 +5,15 @@
       "key": "sensenova",
       "name": "SenseNova 日日新（商汤）",
       "base_urls": [
-        { "url": "https://token.sensenova.cn/v1", "note": "6.7 系列智能体模型网关（推荐）" },
+        {
+          "url": "https://token.sensenova.cn/v1",
+          "note": "6.7 系列智能体模型网关（推荐）",
+          "profile": {
+            "disable_thinking_on_retry": true,
+            "retry_max_tokens_scale": 2.0,
+            "max_tokens_cap": 16000
+          }
+        },
         { "url": "https://api.sensenova.cn/compatible-mode/v2", "note": "官方 OpenAI 兼容模式（SenseChat / V6.5 系列）" }
       ],
       "chat_models": [

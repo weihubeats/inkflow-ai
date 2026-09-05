@@ -2,7 +2,7 @@ import pytest
 from sqlmodel import Session, select
 
 from app.models import Source, GenerationJob, SourceType, FetchStatus, JobStatus
-from app.services.feedback_service import save_feedback
+from app.services.style.feedback import save_feedback
 from app.models import Feedback, GenerationVersion, VersionType
 from tests.conftest import _unique_hash
 

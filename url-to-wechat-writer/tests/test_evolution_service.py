@@ -2,7 +2,7 @@ import pytest
 from sqlmodel import Session, select
 
 from app.models import Source, GenerationJob, SourceType, FetchStatus, JobStatus, Feedback
-from app.services.evolution_service import run_evolution
+from app.services.style.evolution import run_evolution
 from app.models import EvolutionRun, StyleRule
 from tests.conftest import _unique_hash
 

@@ -1,13 +1,18 @@
+"""后台任务队列：优先级队列 + 守护线程池。
+
+单人自用工具，不需要 Celery/RQ；队列细节全部隔离在本模块，
+worker 通过延迟导入调用管线 runner，避免循环依赖。
+"""
 import logging
 import queue
 import threading
 
 from sqlmodel import select
 
-from app.config import settings
-from app.database import get_session
+from app.core.config import settings
+from app.core.utils import to_utc, utcnow
+from app.db import get_session
 from app.models import GenerationJob, JobStatus
-from app.utils import to_utc, utcnow
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +23,7 @@ _lock = threading.Lock()
 
 
 def _worker() -> None:
-    from app.services.job_service import process_job
+    from app.services.pipeline.runner import process_job
 
     while True:
         _priority, job_id = _job_queue.get()
@@ -44,7 +49,7 @@ def _ensure_workers() -> None:
 
 
 def enqueue(job_id: int, priority: int | None = None) -> None:
-    """Dispatch a job to the background queue for processing."""
+    """把任务派发到后台队列。"""
     _ensure_workers()
     if priority is None:
         session = get_session()
@@ -57,13 +62,12 @@ def enqueue(job_id: int, priority: int | None = None) -> None:
 
 
 def cancel_job(job_id: int) -> str:
-    """Terminate a job. Queued jobs are skipped by workers; processing jobs
-    stop at the next cancellation checkpoint in the generator."""
+    """取消任务。排队中的任务会被 worker 跳过；处理中的任务停在下一个取消检查点。"""
     session = get_session()
     try:
         job = session.get(GenerationJob, job_id)
         if not job:
-            raise ValueError(f"Job {job_id} not found")
+            raise NotFoundError(f"任务 {job_id} 不存在")
         if job.status in (JobStatus.done.value, JobStatus.cancelled.value):
             return job.status
         job.status = JobStatus.cancelled.value
@@ -78,21 +82,19 @@ def cancel_job(job_id: int) -> str:
 
 
 def set_job_priority(job_id: int, priority: int) -> int:
-    """Update a job's priority (higher = processed first). Re-queues the job so
-    the priority reordering takes effect immediately."""
+    """更新优先级（越大越先处理）。排队中的任务重新入队让新优先级立即生效。"""
     session = get_session()
     try:
         job = session.get(GenerationJob, job_id)
         if not job:
-            raise ValueError(f"Job {job_id} not found")
+            raise NotFoundError(f"任务 {job_id} 不存在")
         was_queued = job.status == JobStatus.queued.value
         job.priority = max(0, min(100, priority))
         job.updated_at = utcnow()
         session.add(job)
         session.commit()
         if was_queued:
-            # Re-enqueue so the new priority wins; the old queue entry is a no-op
-            # because the job is no longer in 'queued' state once claimed.
+            # 旧队列条目会在认领时因状态已变化而被跳过，重新入队即可
             enqueue(job_id, priority=job.priority)
         logger.info("Job %s priority set to %d", job_id, job.priority)
         return job.priority
@@ -101,12 +103,7 @@ def set_job_priority(job_id: int, priority: int) -> int:
 
 
 def recover_stale_jobs() -> int:
-    """Re-queue jobs stuck in 'queued' and 'processing' jobs that exceeded the lease timeout.
-
-    Newly created jobs used to stay queued forever because nothing dispatched them;
-    this guarantees they get picked up after a restart. 'processing' jobs from a
-    crashed run are reset to 'queued' and retried.
-    """
+    """重启后恢复：卡在 queued 的任务重新入队；超过租约超时的 processing 任务重置重跑。"""
     session = get_session()
     recovered_ids: list[tuple[int, int]] = []
     now = to_utc(utcnow())

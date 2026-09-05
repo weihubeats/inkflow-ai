@@ -1,5 +1,5 @@
 from app.models import Source
-from app.services.parser import parse_source, ParserError
+from app.services.pipeline.parse import parse_source, ParserError
 
 
 def test_parse_blog_no_html():

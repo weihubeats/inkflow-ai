@@ -1,7 +1,8 @@
 from sqlmodel import select
 
+from app.core.constants import ARTICLE_CATEGORIES
 from app.models import StyleRule, UserArticle
-from app.services.style_service import ARTICLE_CATEGORIES, StyleService, _chunk_text, classify_article
+from app.services.style.corpus import StyleService, _chunk_text, classify_article
 
 
 def test_classify_article_returns_valid_category():
@@ -29,13 +30,15 @@ def test_style_service_import(session, tmp_path):
 
     from sqlmodel import select
     articles = session.exec(select(UserArticle)).all()
-    assert len(articles) == 2
-    for article in articles:
+    # 库里可能有其它测试导入的语料，只统计本目录的
+    mine = [a for a in articles if a.file_path and a.file_path.startswith(str(test_dir))]
+    assert len(mine) == 2
+    for article in mine:
         assert article.category == "tech_share"
 
 
 def test_style_service_search(session, tmp_path, tmp_path_factory):
-    from app.config import settings
+    from app.core.config import settings
     settings.VECTOR_STORE_PATH = tmp_path_factory.getbasetemp() / "test_vector.jsonl"
 
     test_dir = tmp_path / "articles"
@@ -52,7 +55,7 @@ def test_style_service_search(session, tmp_path, tmp_path_factory):
 
 
 def test_search_style_examples_filters_by_category(session, tmp_path, tmp_path_factory):
-    from app.config import settings
+    from app.core.config import settings
     settings.VECTOR_STORE_PATH = tmp_path_factory.getbasetemp() / "filter_vector.jsonl"
 
     test_dir = tmp_path / "articles"
@@ -75,20 +78,21 @@ def test_build_style_context_with_category(session):
     session.add(StyleRule(rule="仓库规则", weight=1.0, source="test", category="github_repo"))
     session.commit()
 
-    service = StyleService()
-    ctx = service.build_style_context("查询", category="tech_share")
+    from app.services.style.rules import build_style_context
+
+    ctx = build_style_context("查询", category="tech_share")
     assert "【目标文章类型】tech_share" in ctx
     assert "全局规则" in ctx
     assert "技术分享规则" in ctx
     assert "仓库规则" not in ctx
 
-    ctx_global = service.build_style_context("查询")
+    ctx_global = build_style_context("查询")
     assert "全局规则" in ctx_global
     assert "技术分享规则" not in ctx_global
 
 
 def test_reclassify_articles(session, tmp_path, tmp_path_factory):
-    from app.config import settings
+    from app.core.config import settings
     settings.VECTOR_STORE_PATH = tmp_path_factory.getbasetemp() / "reclass_vector.jsonl"
 
     service = StyleService()
@@ -104,8 +108,9 @@ def test_reclassify_articles(session, tmp_path, tmp_path_factory):
 
 def test_style_service_style_rules(session):
     from app.models import StyleRule
+    from app.services.style.rules import get_enabled_style_rules
+
     session.add(StyleRule(rule="测试规则", weight=1.0, source="test"))
     session.commit()
-    service = StyleService()
-    rules = service.get_enabled_style_rules()
+    rules = get_enabled_style_rules()
     assert len(rules) > 0
