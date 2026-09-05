@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     MAX_IMAGE_BYTES: int = 5_000_000
     # 过滤风格规则中逼模型编造数据/权威来源的规则，避免和"忠于素材"冲突
     STYLE_RULE_FABRICATION_FILTER: bool = True
+    # 创作模式生成完正文后，自动跑一遍「去 AI 味」审查改写（deai.j2）
+    DEAI_PASS: bool = True
     # 公众号署名：生成文章末尾统一署名，替换掉模型随手编的"© 2024 技术博主"之类
     WECHAT_ACCOUNT_NAME: str = "小奏技术"
     # 支持 {account} 占位符，会自动替换成 WECHAT_ACCOUNT_NAME
@@ -119,6 +121,8 @@ SETTING_SPECS: list[SettingSpec] = [
     SettingSpec("MAX_IMAGE_BYTES", "单张图片最大字节数", "generate", "int", default="5000000"),
     SettingSpec("STYLE_RULE_FABRICATION_FILTER", "过滤编造型风格规则", "generate", "bool", default="true",
                 help="过滤掉逼模型编造数据/权威来源的风格规则"),
+    SettingSpec("DEAI_PASS", "生成后自动去 AI 味", "generate", "bool", default="true",
+                help="创作模式正文写完自动对照 AI 味清单审查改写（忠实译模式不适用）"),
     SettingSpec("WECHAT_ACCOUNT_NAME", "公众号署名", "generate", default="小奏技术"),
     SettingSpec("WECHAT_FOOTER", "文章页脚", "generate",
                 default="本文由「{account}」整理转发，仅供技术学习参考。",

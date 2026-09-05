@@ -12,6 +12,7 @@ from app.core.constants import STEP_LABELS, STEP_PCTS
 from app.core.utils import utcnow
 from app.db import get_session
 from app.models import FetchStatus, GenerationJob, GenerationVersion, JobStatus, Source, TitleCandidate, VersionType
+from app.services.runtime_config import get_runtime_config_typed
 from app.services.pipeline.assemble import (
     assemble_sections,
     ensure_source_link,
@@ -175,6 +176,10 @@ def process_job(job_id: int) -> None:
                 source_content=parsed.plain_text, key_data=understood["key_data"],
                 source_url=source_url, source_type=source.source_type,
             )
+            # 去 AI 味：对照清单审查改写（可在设置页关闭；忠实译模式不做，保持忠实性）
+            if get_runtime_config_typed("generate")["DEAI_PASS"]:
+                update_job_progress(job_id, "polishing", "对照 AI 味清单审查改写中")
+                content = stages.deai(content)
             sections = [{"id": "article-1", "title": "", "content": content}]
 
         # ---- 标题 ----

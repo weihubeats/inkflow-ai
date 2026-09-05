@@ -22,6 +22,8 @@ PROMPT_NAMES: dict[str, str] = {
     "understand": "理解素材：摘要/要点/关键数据/角度/分类",
     "outline": "生成大纲（创作模式）",
     "article": "整篇创作",
+    "deai": "去 AI 味：审查并改写正文",
+    "deai_rules": "去 AI 味：审查清单（被 deai.j2 引用）",
     "faithful": "忠实译：逐段转写",
     "titles": "标题候选",
     "rewrite": "段落重写",

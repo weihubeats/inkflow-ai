@@ -88,6 +88,12 @@ def rewrite_section(job_id: int, body: RewriteSectionRequest):
     return job_service.rewrite_section(job_id, body.section_id, body.instruction)
 
 
+@router.post("/jobs/{job_id}/deai")
+def deai_rewrite(job_id: int):
+    """手动对创作模式草稿跑一遍「去 AI 味」审查改写。"""
+    return job_service.deai_rewrite(job_id)
+
+
 @router.put("/jobs/{job_id}/content")
 def save_final(job_id: int, body: SaveFinalRequest):
     job_service.save_final_content(job_id, body.content, body.selected_title_id)

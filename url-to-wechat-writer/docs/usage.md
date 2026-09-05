@@ -89,6 +89,14 @@ cd frontend && npm install && npm run build
 * 同类来源换参数即可：GitHub 榜的 `params` 支持 `language`（如 `rust`）和 `since`（`daily`/`weekly`/`monthly`），Hacker News / V2EX / Reddit 支持 `limit`，Reddit 还支持 `subreddit`（如 `programming`，不填为 r/popular 热门），X 支持 `limit` 和 `region`（getdaytrends 的地区路径，如 `united-states`）；
 * 全新来源：在 `app/services/trending_sources.py` 的 `HANDLERS` 里注册一个抓取函数（返回统一的 `{title, url, description, extra}` 列表），再在 JSON 里加一条配置（带 `category` 归入筛选分组）。改完保存，页面刷新即生效。
 
+## 去 AI 味
+
+生成完成后（创作模式）会自动跑一遍「去 AI 味」润色：把初稿交给 LLM 对照一份**AI 味审查清单**逐条检查并改写——套话连接词（首先/综上所述）、空洞拔高（赋能/里程碑）、万能总结（未来可期）、排比三连、段落节奏均匀、加粗滥用、机械数字列表等 16 类模式，并要求模型输出前自查一遍。这是从 [avoid-ai-writing](https://github.com/conorbronsdon/avoid-ai-writing) 的「审查→改写→自查」方法本地化而来。
+
+- 清单在 `app/prompts/deai_rules.j2`，设置页「Prompt 模板」里可以直接编辑，把你自己的雷区加进去；
+- 忠实译模式不跑（保持忠实性）；手动入口：任务详情正文卡片的「去 AI 味」按钮，随时可对当前草稿重跑；
+- 不想自动跑：设置页「生成与品牌 → 生成后自动去 AI 味」关掉即可。
+
 ## 风格工场：让文章越来越像你
 
 四个 Tab，构成闭环：**规则**定义硬约束 → **语料库**提供相似片段参考 → **反馈**打分 → **进化**沉淀新规则；**范文提炼**则从别人的好文章里一次性导入规则。

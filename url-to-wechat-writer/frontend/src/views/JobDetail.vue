@@ -119,6 +119,23 @@ const previewSrcdoc = computed(() => {
   return `<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:-apple-system,'PingFang SC',sans-serif;padding:16px;max-width:640px;margin:0 auto;line-height:1.8;background:#fff;color:#111}</style></head><body>${html}</body></html>`
 })
 
+// ---- 去 AI 味（手动，创作模式） ----
+const deaiRunning = ref(false)
+
+async function doDeai() {
+  if (!job.value || deaiRunning.value) return
+  deaiRunning.value = true
+  try {
+    message.info('对照 AI 味清单审查改写中，约需一分钟…')
+    await api.post(`/api/v1/jobs/${job.value.id}/deai`)
+    message.success('去 AI 味完成')
+    await load()
+    content.value = effectiveContent.value
+  } finally {
+    deaiRunning.value = false
+  }
+}
+
 // ---- 段落重写 ----
 const rewriteInstructions = ref<Record<string, string>>({})
 const rewriting = ref<string | null>(null)
@@ -334,6 +351,11 @@ async function submitFeedback() {
           </template>
           <template #header-extra>
             <n-space size="small">
+              <n-button
+                v-if="job.generation_mode !== 'faithful'"
+                size="small" type="warning" ghost
+                :loading="deaiRunning" @click="doDeai"
+              >去 AI 味</n-button>
               <n-button size="small" @click="copyText(content, 'Markdown ')">复制 MD</n-button>
               <n-button size="small" @click="copyText(job.article_html, '公众号 HTML ')">复制 HTML</n-button>
             </n-space>

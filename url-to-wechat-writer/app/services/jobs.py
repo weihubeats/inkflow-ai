@@ -231,6 +231,48 @@ def rewrite_section(job_id: int, section_id: str, instruction: str) -> dict:
         update_job_progress(job_id, "done", "重写完成")
 
 
+def deai_rewrite(job_id: int) -> dict:
+    """手动对创作模式草稿跑一遍「去 AI 味」审查改写（忠实译模式不适用）。"""
+    session = get_session()
+    try:
+        job = session.get(GenerationJob, job_id)
+        if not job:
+            raise NotFoundError(f"任务 {job_id} 不存在")
+        if (job.generation_mode or "creative") == "faithful":
+            raise ValueError("忠实译模式不适用去 AI 味（会破坏忠实性）")
+        sections = job.sections_json or []
+        target = next((s for s in sections if s.get("id") == "article-1"), None)
+        if target is None:
+            raise ValueError("没有可润色的正文")
+
+        original = target.get("content", "")
+        update_job_progress(job_id, "polishing", "对照 AI 味清单审查改写中")
+        try:
+            stages = GenerationStages(get_llm_provider(), StageRecorder())
+            new_content = stages.deai(original)
+        finally:
+            update_job_progress(job_id, "done", "润色完成")
+
+        target["content"] = new_content
+        source = session.get(Source, job.source_id) if job.source_id else None
+        article_md = _assemble_job_article(job, sections, source.url if source else "")
+        job.sections_json = sections
+        job.article_markdown = article_md
+        job.article_html = markdown_to_wechat_html(article_md)
+        prompts_used = job.prompts_used_json or {}
+        prompts_used.setdefault("prompts", {})["deai"] = "deai（手动）"
+        prompts_used.setdefault("rendered_prompts", {})["deai"] = stages.recorder.rendered.get("deai", "")
+        job.prompts_used_json = prompts_used
+        job.updated_at = utcnow()
+        session.add(job)
+        session.add(GenerationVersion(job_id=job_id, version_type=VersionType.rewrite.value,
+                                      title=article_md[:60], content=article_md))
+        session.commit()
+        return {"article_markdown": article_md, "article_html": job.article_html}
+    finally:
+        session.close()
+
+
 def _assemble_job_article(job: GenerationJob, sections: list[dict], source_url: str) -> str:
     """按生成模式重新组装全文。"""
     if (job.generation_mode or "creative") == "faithful":

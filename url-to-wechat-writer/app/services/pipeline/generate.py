@@ -146,6 +146,28 @@ class GenerationStages:
         return titles[:TITLE_CANDIDATE_COUNT]
 
     # ------------------------------------------------------------------
+    # 去 AI 味：审查清单驱动的改写（灵感来自 avoid-ai-writing 的
+    # 审查→改写→自查方法，清单在 prompts/deai_rules.j2，可自行编辑）
+    # ------------------------------------------------------------------
+
+    def deai(self, article_md: str) -> str:
+        """对照 AI 味清单审查并改写正文；失败或输出为空时原样返回。"""
+        prompt = render_prompt("deai", article=article_md, brand_name=_brand_name())
+        _record_rendered(self.recorder, "deai", prompt)
+        self.recorder.used["deai"] = "deai（全局）"
+        try:
+            revised = self.llm.complete({"task": "deai", "prompt": prompt, "temperature": 0.5, "max_tokens": ARTICLE_MAX_TOKENS})
+        except Exception as e:
+            logger.warning("De-AI pass failed, keeping original: %s", e)
+            return article_md
+        revised = (revised or "").strip()
+        # 输出不可用（空/没有正文结构）时保底用原文
+        if not revised or not revised.startswith("#"):
+            logger.warning("De-AI pass returned unusable output, keeping original")
+            return article_md
+        return revised
+
+    # ------------------------------------------------------------------
     # 忠实译模式
     # ------------------------------------------------------------------
 

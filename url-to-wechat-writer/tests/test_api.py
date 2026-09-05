@@ -325,6 +325,45 @@ def test_prompts_api_roundtrip(test_client):
 # 渲染
 # ---------------------------------------------------------------------------
 
+def test_deai_rewrite_api(test_client, session, monkeypatch):
+    """手动「去 AI 味」：改写正文并重组；忠实译模式拒绝。"""
+    from app.models import FetchStatus, JobStatus, Source, SourceType
+
+    monkeypatch.setattr("app.services.jobs.enqueue", lambda *a, **k: None)
+    source = Source(
+        url="https://example.com/deai", url_hash=_unique_hash("api", "deai"),
+        source_type=SourceType.blog.value, fetch_status=FetchStatus.fetched.value,
+    )
+    session.add(source)
+    session.commit()
+    job = GenerationJob(
+        source_id=source.id, status=JobStatus.done.value, generation_mode="creative",
+        understand_json={"category": "tech_share"},
+        sections_json=[{"id": "article-1", "title": "", "content": "## 开头引入\n\n原始内容"}],
+        article_markdown="## 开头引入\n\n原始内容",
+        images_json=[],
+    )
+    session.add(job)
+    session.commit()
+
+    resp = test_client.post(f"/api/v1/jobs/{job.id}/deai")
+    assert resp.status_code == 200
+    # mock deai 的输出带（已去 AI 味）标记
+    assert "（已去 AI 味）" in resp.json()["article_markdown"]
+
+    session.expire_all()
+    job = session.get(GenerationJob, job.id)
+    assert "（已去 AI 味）" in (job.article_markdown or "")
+
+    # 忠实译模式拒绝
+    fjob = GenerationJob(source_id=source.id, status=JobStatus.done.value, generation_mode="faithful",
+                         sections_json=[{"id": "faithful-1", "title": "x", "content": "y"}])
+    session.add(fjob)
+    session.commit()
+    bad = test_client.post(f"/api/v1/jobs/{fjob.id}/deai")
+    assert bad.status_code == 400
+
+
 def test_markdown_to_html():
     from app.services.pipeline.assemble import markdown_to_wechat_html
 

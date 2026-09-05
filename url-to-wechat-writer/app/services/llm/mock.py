@@ -91,6 +91,12 @@ class MockLLMProvider(BaseLLMProvider):
                 "reason": "这是模拟分类结果。",
             })
 
+        if task == "deai":
+            # 提取 prompt 里【文章初稿】之后的原文，返回加润色标记的版本，
+            # 供测试断言「去 AI 味」这一步确实生效
+            original = prompt.split("【文章初稿】")[-1].strip()
+            return original.replace("## 开头引入", "## 开头引入（已去 AI 味）") if original else "模拟回复"
+
         if task == "trending_summary":
             import re
 

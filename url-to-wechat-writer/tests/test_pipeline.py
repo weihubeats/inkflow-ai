@@ -291,3 +291,61 @@ def test_prompts_list_contains_all_names():
     assert {i["name"] for i in items} == set(PROMPT_NAMES)
     for item in items:
         assert item["files"], f"{item['name']} 缺少默认文件"
+
+def test_process_job_deai_pass_applied(session):
+    """创作模式默认跑「去 AI 味」：mock deai 输出带（已去 AI 味）标记。"""
+    source, job = _make_test_data(session)
+    process_job(job.id)
+
+    job = session.get(GenerationJob, job.id)
+    session.refresh(job)
+    assert job.status == JobStatus.done.value
+    assert "（已去 AI 味）" in (job.article_markdown or "")
+    prompts_used = (job.prompts_used_json or {}).get("prompts", {})
+    assert prompts_used.get("deai") == "deai（全局）"
+
+
+def test_process_job_deai_pass_disabled(session):
+    """设置页关闭 DEAI_PASS 时不跑润色。"""
+    from app.services.runtime_config import set_runtime_config
+
+    set_runtime_config({"DEAI_PASS": "false"})
+    try:
+        source, job = _make_test_data(session)
+        process_job(job.id)
+        job = session.get(GenerationJob, job.id)
+        session.refresh(job)
+        assert job.status == JobStatus.done.value
+        assert "（已去 AI 味）" not in (job.article_markdown or "")
+    finally:
+        set_runtime_config({"DEAI_PASS": ""})
+
+
+def test_process_job_faithful_skips_deai(session):
+    """忠实译模式不跑去 AI 味（保持忠实性）。"""
+    source, job = _make_test_data(session)
+    job.generation_mode = "faithful"
+    session.add(job)
+    session.commit()
+
+    process_job(job.id)
+
+    job = session.get(GenerationJob, job.id)
+    session.refresh(job)
+    assert job.status == JobStatus.done.value
+    assert "（已去 AI 味）" not in (job.article_markdown or "")
+
+
+def test_deai_stage_rejects_unusable_output():
+    """模型输出空/无标题结构时保底用原文。"""
+    from app.services.llm import MockLLMProvider
+
+    class BadDeaiProvider(MockLLMProvider):
+        def complete(self, request):
+            if request.get("task") == "deai":
+                return "嗯我觉得写得挺好"
+            return super().complete(request)
+
+    stages = GenerationStages(BadDeaiProvider())
+    original = "## 开头引入\n\n正文内容"
+    assert stages.deai(original) == original
