@@ -2,7 +2,7 @@
 
 * 引擎惰性创建；测试改完 ``settings.DATABASE_URL`` 后调用 :func:`reset_engine` 即可。
 * SQLite 连接统一开 ``busy_timeout`` + ``WAL``，多线程读写不再互相踩锁。
-* 表结构演进走 Alembic（``alembic/versions/``），启动时 :func:`init_db`
+* 表结构演进走 Alembic（``migrations/versions/``），启动时 :func:`init_db`
   自动判断：全新库 → ``create_all`` + ``stamp head``；旧库 → ``upgrade head``。
 """
 import logging
@@ -60,8 +60,8 @@ def get_session() -> Session:
 def _alembic_config():
     from alembic.config import Config
 
-    cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
-    cfg.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+    cfg = Config(str(Path(__file__).resolve().parents[1] / "migrations.ini"))
+    cfg.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "migrations"))
     cfg.set_main_option("sqlalchemy.url", sqlite_file_url())
     return cfg
 

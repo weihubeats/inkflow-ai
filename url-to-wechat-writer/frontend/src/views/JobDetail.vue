@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useDialog, useMessage } from 'naive-ui'
+import { NInput, useDialog, useMessage } from 'naive-ui'
 import { api } from '../api/client'
 import type { JobDetail } from '../api/types'
 import { useMetaStore } from '../store/meta'
@@ -153,18 +153,27 @@ async function withActing(fn: () => Promise<void>) {
   }
 }
 
-const retryOverride = ref('')
-
 function doRetry() {
   if (!job.value) return
+  const override = ref('')
   dialog.create({
     title: '重试任务',
-    content: '抓取失败的任务可粘贴正文后重试；其它情况直接确认即可。',
+    content: () =>
+      h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [
+        h('p', { style: 'margin:0' }, '抓取失败的任务可粘贴正文后重试；其它情况直接确认即可。'),
+        h(NInput, {
+          type: 'textarea',
+          rows: 5,
+          placeholder: '（可选）粘贴正文，留空则按原链接重新抓取',
+          value: override.value,
+          'onUpdate:value': (v: string) => (override.value = v),
+        }),
+      ]),
     positiveText: '重试',
     negativeText: '取消',
     onPositiveClick: () =>
       withActing(async () => {
-        await api.post(`/api/v1/jobs/${job.value!.id}/retry`, { source_text_override: retryOverride.value || undefined })
+        await api.post(`/api/v1/jobs/${job.value!.id}/retry`, { source_text_override: override.value || undefined })
         message.success('已重新排队')
         await load()
       }),
@@ -372,7 +381,8 @@ async function submitFeedback() {
 
         <!-- 反馈 -->
         <n-card title="反馈（打分 + 评论会作为进化依据）" size="small" style="margin-bottom: 40px">
-          <n-rate v-model:value="feedbackRating" clearable />
+          <n-rate :count="10" v-model:value="feedbackRating" clearable />
+          <n-text depth="3" style="font-size: 12px; margin-left: 8px">10 分制：8 分及以上会作为正面示例参与进化</n-text>
           <n-input v-model:value="feedbackComment" type="textarea" :rows="2" placeholder="哪里好 / 哪里不满意（可选）" style="margin-top: 8px" />
           <n-button style="margin-top: 10px" :disabled="!feedbackRating" @click="submitFeedback">提交反馈</n-button>
         </n-card>

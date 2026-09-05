@@ -44,7 +44,7 @@ flowchart LR
 | `app/core/constants.py` | **常量唯一来源**：文章分类、任务步骤（进度条）、生成模式、各阶段字符/token 上限。前端通过 `GET /api/v1/meta` 获取，杜绝多处手工同步 |
 | `app/core/errors.py` | `AppError/NotFoundError` 领域异常，统一映射 `{detail}` 错误信封（404/400/500） |
 | `app/db.py` | 引擎与会话；SQLite 统一开 `busy_timeout` + `WAL`；启动时新库 `create_all + stamp`，旧库 `alembic upgrade head` |
-| `alembic/` | schema 迁移。`0001_v2_baseline` 兼容 v1 存量库（删除 prompt_templates/trending_repos） |
+| `migrations/` | Alembic schema 迁移（``migrations.ini``）。`0001_v2_baseline` 兼容 v1 存量库（删除 prompt_templates/trending_repos） |
 | `app/models/` | SQLModel 实体 + 枚举 + `Relationship` |
 | `app/api/` | 纯 JSON 路由：`meta`（常量下发）/ `jobs`（任务全生命周期）/ `style`（规则/语料/进化/提炼）/ `settings`（配置/模型目录/连通性测试/Prompt 编辑）。请求体 DTO 在 `schemas.py` |
 | `app/services/pipeline/` | 生成管线。`runner.py` 只做编排（认领→阶段推进→进度落库→取消检查点）；`fetch/parse/images/generate/assemble/export` 各管一段 |
