@@ -23,6 +23,10 @@ async function load() {
   const id = route.params.id as string
   try {
     job.value = await api.get<JobDetail>(`/api/v1/jobs/${id}`)
+    // 用户没有未保存的编辑时，编辑器始终镜像服务端最新内容
+    //（覆盖：生成完成时自动填充、重新生成后刷新、切换任务后加载）
+    if (!contentDirty.value) content.value = effectiveContent.value
+    selectedTitleId.value = job.value?.selected_title_id ?? null
   } catch (e) {
     if ((e as { status?: number }).status === 404) {
       message.error('任务不存在')
@@ -67,13 +71,6 @@ const stepStatus = computed(() => (job.value?.status === 'failed' ? 'error' : 'p
 // ---- 标题选择 ----
 const selectedTitleId = ref<number | null>(null)
 
-watch(
-  () => job.value?.id,
-  () => {
-    selectedTitleId.value = job.value?.selected_title_id ?? null
-  },
-)
-
 async function saveTitle() {
   if (!job.value || !selectedTitleId.value) return
   await api.put(`/api/v1/jobs/${job.value.id}/title`, { title_id: selectedTitleId.value })
@@ -83,15 +80,25 @@ async function saveTitle() {
 
 // ---- 正文编辑 ----
 const content = ref('')
-const contentLoadedFor = ref<number | null>(null)
+// 用户改过还没保存时为 true；此时轮询/重载不得覆盖编辑器内容
+const contentDirty = ref(false)
 
 const effectiveContent = computed(() => job.value?.final_content || job.value?.article_markdown || '')
 
+function onContentInput(v: string) {
+  content.value = v
+  contentDirty.value = true
+}
+
+// 从任务列表等处在不同任务间导航时，组件会被复用（路由参数变化），必须重新加载
 watch(
-  () => job.value?.id,
-  () => {
-    content.value = effectiveContent.value
-    contentLoadedFor.value = job.value?.id ?? null
+  () => route.params.id,
+  (nv, ov) => {
+    if (nv !== ov && route.name === 'job-detail') {
+      contentDirty.value = false
+      loading.value = true
+      load()
+    }
   },
 )
 
@@ -102,6 +109,7 @@ async function saveFinal() {
     selected_title_id: selectedTitleId.value,
   })
   message.success('终稿已保存并重新导出')
+  contentDirty.value = false
   await load()
 }
 
@@ -129,8 +137,8 @@ async function doDeai() {
     message.info('对照 AI 味清单审查改写中，约需一分钟…')
     await api.post(`/api/v1/jobs/${job.value.id}/deai`)
     message.success('去 AI 味完成')
+    contentDirty.value = false
     await load()
-    content.value = effectiveContent.value
   } finally {
     deaiRunning.value = false
   }
@@ -151,8 +159,8 @@ async function rewrite(sectionId: string) {
   try {
     await api.post(`/api/v1/jobs/${job.value.id}/rewrite`, { section_id: sectionId, instruction })
     message.success('段落已重写')
+    contentDirty.value = false
     await load()
-    content.value = effectiveContent.value
   } finally {
     rewriting.value = null
   }
@@ -191,6 +199,7 @@ function doRetry() {
     onPositiveClick: () =>
       withActing(async () => {
         await api.post(`/api/v1/jobs/${job.value!.id}/retry`, { source_text_override: override.value || undefined })
+        contentDirty.value = false
         message.success('已重新排队')
         await load()
       }),
@@ -207,6 +216,7 @@ function doRegenerate() {
     onPositiveClick: () =>
       withActing(async () => {
         await api.post(`/api/v1/jobs/${job.value!.id}/regenerate`)
+        contentDirty.value = false
         message.success('已从头开始生成')
         await load()
       }),
@@ -362,7 +372,7 @@ async function submitFeedback() {
           </template>
           <n-tabs type="segment" default-value="edit">
             <n-tab-pane name="edit" tab="编辑">
-              <n-input v-model:value="content" type="textarea" :rows="18" style="font-family: 'SF Mono', Menlo, monospace; font-size: 13px" />
+              <n-input :value="content" @update:value="onContentInput" type="textarea" :rows="18" style="font-family: 'SF Mono', Menlo, monospace; font-size: 13px" />
             </n-tab-pane>
             <n-tab-pane name="preview" tab="预览">
               <iframe :srcdoc="previewSrcdoc" style="width: 100%; height: 520px; border: 1px solid #333; border-radius: 8px; background: #fff" />
