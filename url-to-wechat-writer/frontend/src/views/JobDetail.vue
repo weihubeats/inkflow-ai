@@ -60,13 +60,44 @@ onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer)
 })
 
-// ---- 步骤条 ----
-const currentStep = computed(() => {
-  if (!job.value) return 0
-  if (job.value.status === 'failed') return meta.jobSteps.findIndex((s) => s.key === 'failed')
-  return meta.stepIndex(job.value.progress?.step)
+// ---- 进度 chips ----
+const visibleSteps = computed(() => meta.jobSteps.filter((s) => s.key !== 'failed'))
+
+function stepIndex(key: string): number {
+  return meta.jobSteps.findIndex((s) => s.key === key)
+}
+
+function isStepDone(key: string): boolean {
+  if (!job.value) return false
+  if (job.value.status === 'done') return true
+  if (job.value.status === 'failed') {
+    // 失败任务：失败前的步骤都算已完成（最后停留的步骤不算）
+    return stepIndex(key) < stepIndex(job.value?.progress?.step || 'failed')
+  }
+  if (job.value.status === 'cancelled') return false
+  return stepIndex(key) <= stepIndex(job.value.progress?.step || 'queued')
+}
+
+function isStepCurrent(key: string): boolean {
+  if (!job.value || job.value.status !== 'processing') return false
+  return key === (job.value.progress?.step || 'queued')
+}
+
+// ---- 素材理解：关键数据格式化（{value, context} 对象或纯字符串都兼容） ----
+const showAllKeyData = ref(false)
+
+const keyDataItems = computed(() => {
+  const raw = job.value?.understand?.key_data
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((d) => {
+      if (d && typeof d === 'object') {
+        return { value: String((d as { value?: unknown }).value ?? ''), context: String((d as { context?: unknown }).context ?? '') }
+      }
+      return { value: '', context: String(d) }
+    })
+    .filter((d) => d.value || d.context)
 })
-const stepStatus = computed(() => (job.value?.status === 'failed' ? 'error' : 'process'))
 
 // ---- 标题选择 ----
 const selectedTitleId = ref<number | null>(null)
@@ -313,11 +344,20 @@ async function submitFeedback() {
           {{ job.error_message }}
         </n-alert>
 
-        <!-- 进度 -->
+        <!-- 进度：紧凑 chips（自适应换行，不横向溢出） -->
         <n-card size="small" style="margin-bottom: 16px">
-          <n-steps :current="currentStep + 1" :status="stepStatus" size="small">
-            <n-step v-for="s in meta.jobSteps.filter((x) => !['failed'].includes(x.key))" :key="s.key" :title="s.label" />
-          </n-steps>
+          <div class="step-chips">
+            <span
+              v-for="s in visibleSteps" :key="s.key"
+              class="step-chip"
+              :class="{ done: isStepDone(s.key), current: isStepCurrent(s.key) }"
+            >
+              <span v-if="isStepDone(s.key)" class="step-check">✓</span>
+              <span v-else-if="isStepCurrent(s.key) && isActive(job)" class="step-spin" />
+              {{ s.label }}
+            </span>
+            <span v-if="job.status === 'failed'" class="step-chip failed">✕ 处理失败</span>
+          </div>
           <n-progress
             v-if="isActive(job)"
             type="line"
@@ -330,13 +370,26 @@ async function submitFeedback() {
 
         <!-- 理解结果 -->
         <n-card v-if="job.summary || job.understand?.summary" title="素材理解" size="small" style="margin-bottom: 16px">
-          <p style="margin: 0 0 8px">{{ job.understand?.summary || job.summary }}</p>
-          <ul v-if="job.understand?.key_points?.length" style="margin: 0 0 8px; padding-left: 18px">
-            <li v-for="(p, i) in job.understand.key_points" :key="i" style="font-size: 13px">{{ p }}</li>
+          <p style="margin: 0 0 8px; line-height: 1.7">{{ job.understand?.summary || job.summary }}</p>
+          <ul v-if="job.understand?.key_points?.length" style="margin: 0; padding-left: 18px">
+            <li v-for="(p, i) in job.understand.key_points" :key="i" style="font-size: 13px; margin-bottom: 2px">{{ p }}</li>
           </ul>
-          <n-space size="small">
-            <n-tag v-for="(d, i) in job.understand?.key_data || []" :key="i" size="small" type="info" :bordered="false">{{ d }}</n-tag>
-          </n-space>
+          <template v-if="keyDataItems.length">
+            <n-divider style="margin: 10px 0 8px" />
+            <n-text depth="3" style="font-size: 12px">关键数据（正文只允许使用这些素材里的数字）</n-text>
+            <div class="kd-list">
+              <div v-for="(d, i) in (showAllKeyData ? keyDataItems : keyDataItems.slice(0, 6))" :key="i" class="kd-row">
+                <span class="kd-value">{{ d.value || '·' }}</span>
+                <span class="kd-context">{{ d.context }}</span>
+              </div>
+            </div>
+            <n-button
+              v-if="keyDataItems.length > 6" text size="tiny" type="primary"
+              style="margin-top: 4px" @click="showAllKeyData = !showAllKeyData"
+            >
+              {{ showAllKeyData ? '收起' : `展开全部 ${keyDataItems.length} 条` }}
+            </n-button>
+          </template>
         </n-card>
 
         <!-- 标题候选 -->
@@ -422,3 +475,78 @@ async function submitFeedback() {
     </n-spin>
   </div>
 </template>
+
+<style scoped>
+.step-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.45);
+  white-space: nowrap;
+}
+.step-chip.done {
+  color: rgba(255, 255, 255, 0.85);
+  border-color: rgba(99, 102, 241, 0.45);
+  background: rgba(99, 102, 241, 0.12);
+}
+.step-chip.current {
+  color: #a5b4fc;
+  border-color: #6366f1;
+  background: rgba(99, 102, 241, 0.22);
+  font-weight: 600;
+}
+.step-chip.failed {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(248, 113, 113, 0.12);
+}
+.step-check {
+  color: #818cf8;
+  font-weight: 700;
+}
+.step-spin {
+  width: 10px;
+  height: 10px;
+  border: 2px solid rgba(129, 140, 248, 0.35);
+  border-top-color: #818cf8;
+  border-radius: 50%;
+  animation: step-spin 0.8s linear infinite;
+}
+@keyframes step-spin {
+  to { transform: rotate(360deg); }
+}
+.kd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+.kd-row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 13px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.kd-value {
+  min-width: 52px;
+  font-weight: 700;
+  color: #a5b4fc;
+  white-space: nowrap;
+}
+.kd-context {
+  color: rgba(255, 255, 255, 0.72);
+  line-height: 1.5;
+}
+</style>
