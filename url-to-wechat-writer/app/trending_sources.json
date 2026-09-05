@@ -47,6 +47,22 @@
       "enabled": true
     },
     {
+      "key": "reddit",
+      "name": "Reddit 热门",
+      "type": "reddit_hot",
+      "category": "community",
+      "params": { "limit": 25 },
+      "enabled": true
+    },
+    {
+      "key": "reddit_programming",
+      "name": "Reddit · programming",
+      "type": "reddit_hot",
+      "category": "community",
+      "params": { "subreddit": "programming", "limit": 25 },
+      "enabled": true
+    },
+    {
       "key": "x_trends",
       "name": "X 热门话题",
       "type": "x_trends",

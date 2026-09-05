@@ -357,6 +357,74 @@ def _fetch_x_trends(params: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
+# 抓取器：reddit_hot
+# Reddit 的 JSON 接口对未登录请求返回 403 拦截，改用官方 Atom RSS（登出态可用）。
+# 注意：RSS 不带分数/评论数；条目 URL 优先外链文章（可直接抓原文），自帖用站内链接。
+# ---------------------------------------------------------------------------
+
+_ATOM_NS = "{http://www.w3.org/2005/Atom}"
+
+
+def _parse_reddit_feed(xml_text: str) -> list[dict]:
+    import xml.etree.ElementTree as ET
+
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError as e:
+        logger.warning("Reddit RSS 解析失败: %s", e)
+        return []
+
+    items: list[dict] = []
+    for entry in root.findall(f"{_ATOM_NS}entry"):
+        title = (entry.findtext(f"{_ATOM_NS}title") or "").strip()
+        link_el = entry.find(f"{_ATOM_NS}link")
+        post_url = (link_el.get("href") if link_el is not None else "") or ""
+        author = (entry.findtext(f"{_ATOM_NS}author/{_ATOM_NS}name") or "").removeprefix("/u/")
+        cat_el = entry.find(f"{_ATOM_NS}category")
+        subreddit = (cat_el.get("term") if cat_el is not None else "") or ""
+
+        external = ""
+        description = ""
+        content_html = entry.findtext(f"{_ATOM_NS}content") or ""
+        if content_html:
+            soup = BeautifulSoup(content_html, "lxml")
+            for a in soup.select("a"):
+                if "[link]" in (a.get_text() or ""):
+                    external = a.get("href") or ""
+                    break
+            text = soup.get_text(" ", strip=True)
+            # 外链帖的内容只有 "submitted by /u/x [link] [comments]" 标记，无正文
+            text = re.sub(r"submitted by.*?\[comments\]", "", text, flags=re.S)
+            text = re.sub(r"\[link\]|\[comments\]", " ", text)
+            description = text.strip()
+
+        items.append({
+            "title": title,
+            "url": external or post_url,
+            "description": description[:300] or None,
+            "extra": {
+                "subreddit": subreddit,
+                "author": author,
+                "reddit_url": post_url,
+            },
+        })
+    return items
+
+
+def _fetch_reddit_hot(params: dict) -> list[dict]:
+    limit = max(1, min(50, int(params.get("limit") or 25)))
+    subreddit = (params.get("subreddit") or "").strip().strip("/") or "popular"
+    cfg = get_runtime_config_typed("fetch")
+    url = f"https://www.reddit.com/r/{quote(subreddit)}/hot/.rss"
+    headers = {"User-Agent": _BROWSER_HEADERS["User-Agent"], "Accept": "application/atom+xml"}
+    xml_text = _http_get_text(url, cfg, headers=headers)
+    if not xml_text:
+        logger.warning("Reddit RSS 抓取失败（%s）", url)
+        return []
+    return _parse_reddit_feed(xml_text)[:limit]
+
+
+# ---------------------------------------------------------------------------
 # 注册表：新来源类型在这里注册
 # ---------------------------------------------------------------------------
 
@@ -365,4 +433,5 @@ HANDLERS = {
     "hacker_news": _fetch_hacker_news,
     "v2ex_hot": _fetch_v2ex_hot,
     "x_trends": _fetch_x_trends,
+    "reddit_hot": _fetch_reddit_hot,
 }

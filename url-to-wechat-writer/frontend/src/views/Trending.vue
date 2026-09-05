@@ -154,6 +154,10 @@ function metrics(item: TrendingItemData): string {
   } else if (type === 'v2ex_hot') {
     if (e.node) parts.push(`#${e.node}`)
     if (e.replies != null) parts.push(`${e.replies} 回复`)
+  } else if (type === 'reddit_hot') {
+    if (e.subreddit) parts.push(`r/${e.subreddit}`)
+    if (e.score != null) parts.push(`${e.score} 分`)
+    if (e.comments != null) parts.push(`${e.comments} 评`)
   } else if (type === 'x_trends') {
     if (e.volume != null) parts.push(`${Number(e.volume).toLocaleString()} 条帖子`)
   }

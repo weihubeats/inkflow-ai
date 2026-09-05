@@ -79,14 +79,14 @@ cd frontend && npm install && npm run build
 | 类型 | 来源 |
 |---|---|
 | 开发者 | GitHub Trending 总榜、GitHub · Python（按语言）、GitHub · 本周热门（按周期） |
-| 技术社区 | Hacker News 热榜、V2EX 热门 |
+| 技术社区 | Hacker News 热榜、V2EX 热门、Reddit 热门（r/popular）、Reddit · programming（按版块） |
 | 社交媒体 | X 热门话题（当日趋势词，转任务后需手动粘贴推文） |
 
 条目以卡片网格展示；X 热点是话题关键词而非文章：点「写篇文章」会创建任务并带上线索，但 X 内容抓不到，需要在任务里手动粘贴相关推文正文（老规矩）。
 
 **加自己的来源**：编辑 `app/trending_sources.json`——
 
-* 同类来源换参数即可：GitHub 榜的 `params` 支持 `language`（如 `rust`）和 `since`（`daily`/`weekly`/`monthly`），Hacker News / V2EX 支持 `limit`，X 支持 `limit` 和 `region`（getdaytrends 的地区路径，如 `united-states`）；
+* 同类来源换参数即可：GitHub 榜的 `params` 支持 `language`（如 `rust`）和 `since`（`daily`/`weekly`/`monthly`），Hacker News / V2EX / Reddit 支持 `limit`，Reddit 还支持 `subreddit`（如 `programming`，不填为 r/popular 热门），X 支持 `limit` 和 `region`（getdaytrends 的地区路径，如 `united-states`）；
 * 全新来源：在 `app/services/trending_sources.py` 的 `HANDLERS` 里注册一个抓取函数（返回统一的 `{title, url, description, extra}` 列表），再在 JSON 里加一条配置（带 `category` 归入筛选分组）。改完保存，页面刷新即生效。
 
 ## 风格工场：让文章越来越像你

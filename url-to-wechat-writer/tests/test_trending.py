@@ -56,7 +56,7 @@ def _reset_states_and_rows(session):
 def test_source_catalog_loads_builtin_types():
     sources = tsrc.get_sources()
     keys = {s.key for s in sources}
-    assert {"github", "github_python", "github_weekly", "hacker_news", "v2ex", "x_trends"} <= keys
+    assert {"github", "github_python", "github_weekly", "hacker_news", "v2ex", "x_trends", "reddit", "reddit_programming"} <= keys
     for s in sources:
         assert s.type in tsrc.HANDLERS
         assert s.enabled
@@ -289,6 +289,49 @@ def test_parse_x_trends_html():
     assert items[0]["title"] == "Rust 1.0"
     assert items[0]["extra"]["volume"] == 52300
     assert items[0]["url"].startswith("https://x.com/search?q=")
+
+
+def test_parse_reddit_feed():
+    xml_text = """<?xml version="1.0" encoding="UTF-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom">
+      <entry>
+        <title>Rust 1.0 released</title>
+        <link href="https://www.reddit.com/r/programming/comments/aaa/rust_10_released/"/>
+        <author><name>/u/eve</name></author>
+        <category term="programming"/>
+        <content type="html">&amp;#32; submitted by &amp;#32; &lt;a href="https://www.reddit.com/user/eve"&gt; /u/eve &lt;/a&gt; &lt;br/&gt; &lt;span&gt;&lt;a href="https://blog.rust-lang.org/x"&gt;[link]&lt;/a&gt;&lt;/span&gt; &lt;span&gt;&lt;a href="https://www.reddit.com/r/programming/comments/aaa/"&gt;[comments]&lt;/a&gt;&lt;/span&gt;</content>
+      </entry>
+      <entry>
+        <title>Ask: how do you test?</title>
+        <link href="https://www.reddit.com/r/programming/comments/bbb/ask_how/"/>
+        <author><name>/u/bob</name></author>
+        <category term="programming"/>
+        <content type="html">&lt;div class="md"&gt;&lt;p&gt;Share your setup.&lt;/p&gt;&lt;/div&gt;</content>
+      </entry>
+    </feed>"""
+    items = tsrc._parse_reddit_feed(xml_text)
+    assert len(items) == 2
+    first = items[0]
+    assert first["title"] == "Rust 1.0 released"
+    # 外链帖用外链文章地址
+    assert first["url"] == "https://blog.rust-lang.org/x"
+    assert first["extra"]["subreddit"] == "programming"
+    assert first["extra"]["author"] == "eve"
+    assert "/comments/aaa/" in first["extra"]["reddit_url"]
+    # 自帖用站内链接，正文即描述
+    second = items[1]
+    assert second["url"].endswith("/ask_how/")
+    assert second["description"] == "Share your setup."
+
+
+def test_lenient_summary_items_recovers_broken_json():
+    broken = '{"items": [{"rank": 1, "summary": "日本"外国人共存大臣"的报道，称其并非选举目的"}, ' \
+             '{"rank": 2, "summary": "超过半数都道府县已签署备忘录"}, {"rank": 3, "summary": "普通条目"}]}'
+    data = ts._lenient_summary_items(broken)
+    items = data["items"]
+    assert [i["rank"] for i in items] == [1, 2, 3]
+    assert "外国人共存大臣" in items[0]["summary"]
+    assert items[2]["summary"] == "普通条目"
 
 
 def test_trending_api_endpoints(test_client, monkeypatch):

@@ -4,6 +4,7 @@
 状态跟踪、入库、AI 摘要与转任务。
 """
 import logging
+import re
 import threading
 from datetime import datetime
 
@@ -61,7 +62,8 @@ def summarize_items(items: list[TrendingItem]) -> dict[int, str]:
     ]
     prompt = (
         "以下是今天热点榜上的条目列表。请为每个条目写一段 1-3 句的中文说明，"
-        "讲清楚它是什么、解决什么问题、有什么亮点或为什么值得关注，风格像技术博主向读者推荐。\n\n"
+        "讲清楚它是什么、解决什么问题、有什么亮点或为什么值得关注，风格像技术博主向读者推荐。"
+        "说明文字里不要出现英文双引号，需要引用时用「」。\n\n"
         + "\n".join(lines)
         + "\n\n请输出严格的 JSON，不要输出其他任何文字：\n"
         + '{"items": [{"rank": 1, "summary": "中文说明"}]}\n'
@@ -75,7 +77,12 @@ def summarize_items(items: list[TrendingItem]) -> dict[int, str]:
         "max_tokens": 8000,
         "expect_json": True,
     })
-    data = load_json_from_llm(raw)
+    try:
+        data = load_json_from_llm(raw)
+    except ValueError:
+        # 模型输出的 summary 里可能带未转义的英文引号导致整体解析失败；
+        # 退化为逐条正则提取，能救回多少条是多少条
+        data = _lenient_summary_items(raw)
     result: dict[int, str] = {}
     for entry in data.get("items") or []:
         try:
@@ -86,6 +93,16 @@ def summarize_items(items: list[TrendingItem]) -> dict[int, str]:
         if summary and 1 <= rank <= len(items):
             result[items[rank - 1].id] = summary
     return result
+
+
+_SUMMARY_PAIR_RE = re.compile(r'"rank"\s*:\s*(\d+)\s*,\s*"summary"\s*:\s*"(.*?)"(?=\s*[},])', re.S)
+
+
+def _lenient_summary_items(text: str) -> dict:
+    """从坏掉的 summary JSON 里逐条提取（summary 含未转义引号时 json.loads 会整体失败）。"""
+    items = [{"rank": int(m.group(1)), "summary": m.group(2).strip()}
+             for m in _SUMMARY_PAIR_RE.finditer(text)]
+    return {"items": items}
 
 
 # ---------------------------------------------------------------------------
