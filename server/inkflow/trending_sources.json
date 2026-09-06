@@ -1,0 +1,90 @@
+{
+  "$comment": "热点来源目录：热点搜集页由本文件驱动。每个来源的 category 对应下方 categories 里的一个 key（前端用它做分组筛选）。新增同类来源只需复制条目改 key/name/params；全新来源需先在 inkflow/services/trending_sources.py 的 HANDLERS 注册抓取器。改完保存，页面刷新即生效。",
+  "categories": {
+    "dev": "开发者",
+    "community": "技术社区",
+    "social": "社交媒体"
+  },
+  "sources": [
+    {
+      "key": "github",
+      "name": "GitHub Trending",
+      "type": "github_trending",
+      "category": "dev",
+      "params": {},
+      "enabled": true
+    },
+    {
+      "key": "github_weekly",
+      "name": "GitHub · 本周热门",
+      "type": "github_trending",
+      "category": "dev",
+      "params": {
+        "since": "weekly"
+      },
+      "enabled": true
+    },
+    {
+      "key": "hacker_news",
+      "name": "Hacker News 热榜",
+      "type": "hacker_news",
+      "category": "community",
+      "params": {
+        "limit": 25
+      },
+      "enabled": true
+    },
+    {
+      "key": "v2ex",
+      "name": "V2EX 热门",
+      "type": "v2ex_hot",
+      "category": "community",
+      "params": {
+        "limit": 25
+      },
+      "enabled": true
+    },
+    {
+      "key": "wechat",
+      "name": "微信热文榜",
+      "type": "wechat_hot",
+      "category": "community",
+      "params": {
+        "limit": 25
+      },
+      "enabled": true
+    },
+    {
+      "key": "reddit",
+      "name": "Reddit 热门",
+      "type": "reddit_hot",
+      "category": "community",
+      "params": {
+        "limit": 25
+      },
+      "enabled": true
+    },
+    {
+      "key": "reddit_programming",
+      "name": "Reddit · programming",
+      "type": "reddit_hot",
+      "category": "community",
+      "params": {
+        "subreddit": "programming",
+        "limit": 25
+      },
+      "enabled": true
+    },
+    {
+      "key": "x_trends",
+      "name": "X 热门话题",
+      "type": "x_trends",
+      "category": "social",
+      "params": {
+        "limit": 25,
+        "region": ""
+      },
+      "enabled": true
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "inkflow-ai"
+version = "0.1.0"
+description = "InkFlow · AI 自媒体工场：素材链接一键生成微信公众号文章"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+    "sqlmodel>=0.0.14",
+    "pydantic>=2.5",
+    "pydantic-settings>=2.0",
+    "httpx>=0.27",
+    "trafilatura>=2.0",
+    "beautifulsoup4>=4.12",
+    "lxml>=5.0",
+    "markdownify>=0.11",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+    "numpy>=1.26",
+    "python-dotenv>=1.0",
+    "alembic>=1.13",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-cov>=4.1", "ruff>=0.3"]
+
+[project.scripts]
+import-corpus = "tools.import_corpus:main"
+evaluate-style = "tools.evaluate_style:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["inkflow", "tools"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.pytest.ini_options]
+python_files = ["test_*.py"]  # inkflow/services/ai_test.py 是业务辅助模块，不是测试
