@@ -448,12 +448,15 @@ async function submitFeedback() {
 
         <!-- 标题候选 -->
         <n-card v-if="job.titles.length" title="标题候选（选择一个用于导出文件名与终稿）" size="small" style="margin-bottom: 16px">
-          <n-radio-group v-model:value="selectedTitleId" style="display: flex; flex-direction: column; gap: 8px">
-            <n-radio v-for="t in job.titles" :key="t.id" :value="t.id">
-              {{ t.text }}
-              <n-tag v-if="t.style" size="tiny" :bordered="false" style="margin-left: 6px">{{ t.style }}</n-tag>
-              <n-text depth="3" style="font-size: 11px; margin-left: 4px">{{ t.score.toFixed(1) }}</n-text>
-            </n-radio>
+          <n-radio-group v-model:value="selectedTitleId" style="display: flex; flex-direction: column; gap: 4px">
+            <div v-for="t in job.titles" :key="t.id" style="display: flex; align-items: center; gap: 8px">
+              <n-radio :value="t.id" style="flex: 1">
+                {{ t.text }}
+                <n-tag v-if="t.style" size="tiny" :bordered="false" style="margin-left: 6px">{{ t.style }}</n-tag>
+                <n-text depth="3" style="font-size: 11px; margin-left: 4px">{{ t.score.toFixed(1) }}</n-text>
+              </n-radio>
+              <n-button size="tiny" quaternary @click.stop="copyText(t.text, '标题 ')">复制</n-button>
+            </div>
           </n-radio-group>
           <n-button size="small" style="margin-top: 12px" :disabled="!selectedTitleId || selectedTitleId === job.selected_title_id" @click="saveTitle">
             保存标题
