@@ -72,7 +72,28 @@ const providerOptions = computed(
   () => catalog.value?.providers.map((p) => ({ label: p.name, value: p.key })) ?? [],
 )
 
-function applyPreset(providerKey: string, kind: 'llm' | 'embedding') {
+// 按当前 Base URL 反向识别服务商，让下拉框回显当前用的是谁
+function detectProviderKey(baseUrl?: string): string | null {
+  const url = (baseUrl || '').trim().replace(/\/+$/, '')
+  if (!url) return null
+  const hit = catalog.value?.providers.find((p) =>
+    p.base_urls.some((b) => b.url.replace(/\/+$/, '') === url),
+  )
+  return hit?.key ?? null
+}
+
+const llmPresetKey = computed(() => detectProviderKey(form.value['LLM_BASE_URL']))
+const embeddingPresetKey = computed(() => detectProviderKey(form.value['EMBEDDING_BASE_URL']))
+
+function presetPlaceholder(kind: 'llm' | 'embedding'): string {
+  const key = kind === 'llm' ? llmPresetKey.value : embeddingPresetKey.value
+  if (key) return ''
+  const provider = form.value[kind === 'llm' ? 'LLM_PROVIDER' : 'EMBEDDING_PROVIDER']
+  return provider === 'mock' ? 'mock（无需预设）' : '自定义服务商（未匹配预设）'
+}
+
+function applyPreset(providerKey: string | null, kind: 'llm' | 'embedding') {
+  if (!providerKey) return
   const provider = catalog.value?.providers.find((p) => p.key === providerKey)
   if (!provider) return
   const base = provider.base_urls[0]?.url ?? ''
@@ -151,7 +172,7 @@ async function savePrompt() {
         </template>
         <n-grid :cols="24" :x-gap="12">
           <n-form-item-gi :span="8" label="服务商预设（选自动填 URL/模型）">
-            <n-select :options="providerOptions" clearable placeholder="选择服务商" @update:value="(k: string) => applyPreset(k, 'llm')" />
+            <n-select :value="llmPresetKey" :options="providerOptions" clearable :placeholder="presetPlaceholder('llm')" @update:value="(k: string | null) => applyPreset(k, 'llm')" />
           </n-form-item-gi>
           <n-gi :span="16" />
           <n-form-item-gi v-for="spec in specsOf('ai').filter((s) => s.key.startsWith('LLM_'))" :key="spec.key" :span="12" :label="spec.label">
@@ -166,7 +187,7 @@ async function savePrompt() {
           </n-form-item-gi>
           <n-gi :span="24"><n-divider style="margin: 4px 0" /></n-gi>
           <n-form-item-gi :span="8" label="Embedding 服务商预设">
-            <n-select :options="providerOptions" clearable placeholder="选择服务商" @update:value="(k: string) => applyPreset(k, 'embedding')" />
+            <n-select :value="embeddingPresetKey" :options="providerOptions" clearable :placeholder="presetPlaceholder('embedding')" @update:value="(k: string | null) => applyPreset(k, 'embedding')" />
           </n-form-item-gi>
           <n-gi :span="16" />
           <n-form-item-gi v-for="spec in specsOf('ai').filter((s) => s.key.startsWith('EMBEDDING_'))" :key="spec.key" :span="12" :label="spec.label">
