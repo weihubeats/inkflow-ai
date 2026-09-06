@@ -390,6 +390,16 @@ def test_render_wechat_api(test_client):
     assert "border-left:4px solid #6366f1" in t_html
     assert '<strong style="color:#6366f1;">' in t_html
 
+    # 表格：品牌色表头 + 对齐 + 斑马纹，不再残留原始 Markdown
+    table = test_client.post("/api/v1/render/wechat", json={
+        "content": "| 方案 | 成本 |\n| :--- | ---: |\n| **Ponytail** | -20% |\n| caveman | +7% |"
+    })
+    t2 = table.json()["html"]
+    assert "<table" in t2 and "<th" in t2 and "<td" in t2
+    assert "border-collapse" in t2
+    assert "text-align:right" in t2
+    assert "|---|" not in t2 and "**" not in t2
+
 
 def test_markdown_to_html():
     from app.services.pipeline.assemble import markdown_to_wechat_html

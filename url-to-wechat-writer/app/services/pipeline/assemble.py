@@ -69,6 +69,44 @@ def assemble_sections(sections: list[dict], with_heading: bool = True,
     return normalize_article("\n".join(parts))
 
 
+
+_TABLE_SEP_RE = re.compile(r"^\|?(\s*:?-{1,}:?\s*\|)+\s*:?-{1,}:?\s*\|?$")
+
+
+def _hex_rgba(hex_color: str, alpha: float) -> str:
+    h = (hex_color or "#6366f1").lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    try:
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    except ValueError:
+        return f"rgba(99,102,241,{alpha})"
+    return f"rgba({r},{g},{b},{alpha})"
+
+
+def _split_table_row(line: str) -> list[str]:
+    cell_line = line.strip().strip("|")
+    return [c.strip() for c in cell_line.split("|")]
+
+
+def _is_table_start(stripped: str, next_stripped: str) -> bool:
+    """表头行（含 |）+ 下一行是 |---|---| 分隔行。"""
+    return "|" in stripped and bool(_TABLE_SEP_RE.match(next_stripped or ""))
+
+
+def _table_aligns(sep_line: str) -> list[str]:
+    aligns = []
+    for cell in _split_table_row(sep_line):
+        left, right = cell.startswith(":"), cell.endswith(":")
+        if left and right:
+            aligns.append("center")
+        elif right:
+            aligns.append("right")
+        else:
+            aligns.append("left")
+    return aligns
+
+
 def _theme() -> dict:
     """公众号排版品牌主题（颜色来自运行时配置「排版主题色」）。"""
     cfg = get_runtime_config_typed("generate")
@@ -142,7 +180,9 @@ def markdown_to_wechat_html(markdown_text: str) -> str:
         f'<span style="display:inline-block;width:36px;border-top:2px solid {color};margin:0 6px;"></span></p>'
     )
 
-    for line in lines:
+    i = 0
+    while i < len(lines):
+        line = lines[i]
         stripped = line.strip()
         if stripped.startswith("```"):
             close_quote()
@@ -152,28 +192,68 @@ def markdown_to_wechat_html(markdown_text: str) -> str:
             else:
                 in_code = False
                 close_code()
+            i += 1
             continue
         if in_code:
             code_buf.append(line)
+            i += 1
             continue
 
         # 分隔线：--- / *** / ___（转成品牌分隔符，不留字面 Markdown）
         if re.match(r"^(-{3,}|\*{3,}|_{3,})$", stripped):
             close_quote()
             html_parts.append(hr_html)
+            i += 1
             continue
 
         if stripped.startswith("> "):
             close_code()
             txt = inline_md(stripped[2:])
             quote_buf.append(f"<p style='margin:4px 0;line-height:1.75;'>{txt}</p>")
+            i += 1
             continue
         elif stripped == "":
             close_quote()
             close_code()
+            i += 1
             continue
 
         close_quote()
+
+        # 表格：表头 + |---| 分隔行 + 连续数据行，渲染成公众号兼容表格
+        if i + 1 < len(lines) and _is_table_start(stripped, lines[i + 1].strip()):
+            header_cells = _split_table_row(stripped)
+            aligns = _table_aligns(lines[i + 1])
+            body_rows: list[list[str]] = []
+            j = i + 2
+            while j < len(lines):
+                row_stripped = lines[j].strip()
+                if not row_stripped or "|" not in row_stripped or row_stripped.startswith(("```", "> ")):
+                    break
+                body_rows.append(_split_table_row(row_stripped))
+                j += 1
+
+            def _align(k: int) -> str:
+                return aligns[k] if k < len(aligns) else "left"
+
+            ths = "".join(
+                f'<th style="border:1px solid #e0e3ee;background:{_hex_rgba(color, 0.1)};'
+                f'padding:8px 10px;text-align:{_align(k)};color:{color};font-weight:600;">{inline_md(c)}</th>'
+                for k, c in enumerate(header_cells)
+            )
+            body_html = ""
+            for r_idx, row in enumerate(body_rows):
+                zebra = f"background:{_hex_rgba(color, 0.04)};" if r_idx % 2 == 1 else ""
+                body_html += "<tr>" + "".join(
+                    f'<td style="border:1px solid #e0e3ee;padding:7px 10px;text-align:{_align(k)};{zebra}">{inline_md(c)}</td>'
+                    for k, c in enumerate(row)
+                ) + "</tr>"
+            html_parts.append(
+                '<table style="border-collapse:collapse;width:100%;margin:14px 0;font-size:13px;">'
+                f"<thead><tr>{ths}</tr></thead><tbody>{body_html}</tbody></table>"
+            )
+            i = j
+            continue
 
         if stripped.startswith("# "):
             html_parts.append(f"<h1 style='font-size:20px;margin:28px 0 14px;color:#1f2937;'>{inline_md(stripped[2:])}</h1>")
@@ -198,6 +278,8 @@ def markdown_to_wechat_html(markdown_text: str) -> str:
             )
         else:
             html_parts.append(f"<p style='margin:0 0 16px;line-height:1.75;font-size:15px;color:#333;'>{inline_md(stripped)}</p>")
+
+        i += 1
 
     close_code()
     close_quote()
