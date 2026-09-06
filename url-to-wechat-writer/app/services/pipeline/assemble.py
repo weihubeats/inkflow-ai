@@ -73,6 +73,20 @@ def assemble_sections(sections: list[dict], with_heading: bool = True,
 _TABLE_SEP_RE = re.compile(r"^\|?(\s*:?-{1,}:?\s*\|)+\s*:?-{1,}:?\s*\|?$")
 
 
+def _link_visible_address(href: str) -> str:
+    """链接需要补展示的可见地址：GitHub 显示完整仓库路径，其余显示域名。
+
+    公众号（未认证账号）会把 <a> 剥成纯文字，锚点文字若不含地址，
+    读者就再也找不到链接目标了。"""
+    m = re.match(r"https?://([^/#?]+)((?:/[^?#]*)?)", href or "")
+    if not m:
+        return ""
+    host, path = m.group(1).lower(), (m.group(2) or "").rstrip("/")
+    if "github.com" in host and path:
+        return f"{host}{path}"
+    return host
+
+
 def _hex_rgba(hex_color: str, alpha: float) -> str:
     h = (hex_color or "#6366f1").lstrip("#")
     if len(h) == 3:
@@ -171,6 +185,19 @@ def markdown_to_wechat_html(markdown_text: str) -> str:
         text = re.sub(r"\*\*(.+?)\*\*", rf'<strong style="color:{color};">\1</strong>', text)
         text = re.sub(r"(?<!\*)\*([^*]+?)\*(?!\*)", r"<em>\1</em>", text)
         text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", rf'<a href="\2" style="{t["link"]}">\1</a>', text)
+
+        def _augment_link(m: re.Match) -> str:
+            href, link_text = m.group(1), m.group(2)
+            visible = _link_visible_address(href)
+            if not visible or visible in html.unescape(link_text):
+                return m.group(0)
+            return (
+                f'<a href="{href}" style="{t["link"]}">{link_text}</a>'
+                f'<span style="color:#999;font-size:12px;">（{visible}）</span>'
+            )
+
+        # 链接锚点文字不含地址时，补一个可见地址（公众号可能剥掉 <a>）
+        text = re.sub(r'<a href="([^"]+)"[^>]*>(.*?)</a>', _augment_link, text)
         return text
 
     hr_html = (
