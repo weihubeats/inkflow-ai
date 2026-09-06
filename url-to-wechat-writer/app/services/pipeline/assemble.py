@@ -69,8 +69,30 @@ def assemble_sections(sections: list[dict], with_heading: bool = True,
     return normalize_article("\n".join(parts))
 
 
+def _theme() -> dict:
+    """公众号排版品牌主题（颜色来自运行时配置「排版主题色」）。"""
+    cfg = get_runtime_config_typed("generate")
+    c = str(cfg.get("WECHAT_THEME_COLOR") or "#6366f1")
+    return {
+        "color": c,
+        "strong": f'<strong style="color:{c};">',
+        "code_inline": f'background:#eef2ff;padding:1px 5px;border-radius:3px;color:{c};',
+        "link": f"color:{c};",
+        "quote_bg": "#f6f7fd",
+        "code_bg": "#282c34",
+        "code_fg": "#dcdfe4",
+    }
+
+
 def markdown_to_wechat_html(markdown_text: str) -> str:
-    """Markdown → 微信公众号兼容的内联样式 HTML。"""
+    """Markdown → 微信公众号兼容 HTML（品牌主题内联样式）。
+
+    覆盖标题/加粗/强调/行内代码/代码块/引用/有序无序列表/图片/分隔线/链接，
+    输出不含任何残留 Markdown 语法（--- 会转成排版分隔线），粘贴进公众号
+    编辑器即带完整排版，也不会触发「检测到 Markdown 语法」提示。
+    """
+    t = _theme()
+    color = t["color"]
     lines = markdown_text.split("\n")
     html_parts: list[str] = []
     in_code = False
@@ -82,8 +104,8 @@ def markdown_to_wechat_html(markdown_text: str) -> str:
         if code_buf:
             txt = html.escape("\n".join(code_buf))
             html_parts.append(
-                f'<pre style="background:#f6f8fa;padding:12px;border-radius:6px;'
-                f'margin:12px 0;font-size:13px;overflow-x:auto;border:1px solid #e1e4e8;">{txt}</pre>'
+                f'<pre style="background:{t["code_bg"]};color:{t["code_fg"]};padding:14px;border-radius:8px;'
+                f'margin:14px 0;font-size:13px;line-height:1.6;overflow-x:auto;">{txt}</pre>'
             )
             code_buf.clear()
 
@@ -91,23 +113,34 @@ def markdown_to_wechat_html(markdown_text: str) -> str:
         if quote_buf:
             txt = "".join(quote_buf)
             html_parts.append(
-                f'<blockquote style="border-left:3px solid #6366f1;padding:4px 12px;'
-                f'margin:12px 0;color:#64748b;">{txt}</blockquote>'
+                f'<blockquote style="border-left:3px solid {color};background:{t["quote_bg"]};'
+                f'padding:10px 14px;margin:14px 0;color:#555;">{txt}</blockquote>'
             )
             quote_buf.clear()
 
     def inline_md(text: str) -> str:
         text = html.escape(text)
-        text = re.sub(r"`([^`]+)`", r'<code style="background:#f1f5f9;padding:1px 4px;border-radius:3px;">\1</code>', text)
         text = re.sub(
-            r"!\[([^\]]*)\]\(([^)\s]+)\)",
-            r'<img src="\2" alt="\1" style="max-width:100%;margin:12px 0;border-radius:6px;"/>',
+            r"`([^`]+)`",
+            rf'<code style="{t["code_inline"]}">\1</code>',
             text,
         )
-        text = re.sub(r"\*\*(.+?)\*\*", r'<strong>\1</strong>', text)
-        text = re.sub(r"\*(.+?)\*", r'<em>\1</em>', text)
-        text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", r'<a href="\2" style="color:#6366f1;">\1</a>', text)
+        text = re.sub(
+            r"!\[([^\]]*)\]\(([^)\s]+)\)",
+            r'<img src="\2" alt="\1" style="max-width:100%;border-radius:8px;margin:8px 0;"/>',
+            text,
+        )
+        text = re.sub(r"\*\*(.+?)\*\*", rf'<strong style="color:{color};">\1</strong>', text)
+        text = re.sub(r"(?<!\*)\*([^*]+?)\*(?!\*)", r"<em>\1</em>", text)
+        text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", rf'<a href="\2" style="{t["link"]}">\1</a>', text)
         return text
+
+    hr_html = (
+        f'<p style="text-align:center;margin:20px 0;color:{color};">'
+        f'<span style="display:inline-block;width:36px;border-top:2px solid {color};margin:0 6px;"></span>'
+        f"·"
+        f'<span style="display:inline-block;width:36px;border-top:2px solid {color};margin:0 6px;"></span></p>'
+    )
 
     for line in lines:
         stripped = line.strip()
@@ -121,13 +154,19 @@ def markdown_to_wechat_html(markdown_text: str) -> str:
                 close_code()
             continue
         if in_code:
-            code_buf.append(stripped)
+            code_buf.append(line)
+            continue
+
+        # 分隔线：--- / *** / ___（转成品牌分隔符，不留字面 Markdown）
+        if re.match(r"^(-{3,}|\*{3,}|_{3,})$", stripped):
+            close_quote()
+            html_parts.append(hr_html)
             continue
 
         if stripped.startswith("> "):
             close_code()
             txt = inline_md(stripped[2:])
-            quote_buf.append(f"<p>{txt}</p>")
+            quote_buf.append(f"<p style='margin:4px 0;line-height:1.75;'>{txt}</p>")
             continue
         elif stripped == "":
             close_quote()
@@ -137,19 +176,28 @@ def markdown_to_wechat_html(markdown_text: str) -> str:
         close_quote()
 
         if stripped.startswith("# "):
-            html_parts.append(f"<h1 style='font-size:20px;margin:24px 0 12px;'>{inline_md(stripped[2:])}</h1>")
+            html_parts.append(f"<h1 style='font-size:20px;margin:28px 0 14px;color:#1f2937;'>{inline_md(stripped[2:])}</h1>")
         elif stripped.startswith("## "):
-            html_parts.append(f"<h2 style='font-size:17px;margin:20px 0 10px;font-weight:600;'>{inline_md(stripped[3:])}</h2>")
+            html_parts.append(
+                f"<h2 style='font-size:18px;margin:26px 0 14px;font-weight:700;color:#1f2937;"
+                f"border-left:4px solid {color};padding-left:10px;'>{inline_md(stripped[3:])}</h2>"
+            )
         elif stripped.startswith("### "):
-            html_parts.append(f"<h3 style='font-size:15px;margin:16px 0 8px;font-weight:600;'>{inline_md(stripped[4:])}</h3>")
+            html_parts.append(
+                f"<h3 style='font-size:15px;margin:20px 0 10px;font-weight:700;color:{color};'>{inline_md(stripped[4:])}</h3>"
+            )
         elif stripped.startswith("!"):
             html_parts.append(f"<div style='text-align:center;'>{inline_md(stripped)}</div>")
         elif stripped.startswith("- "):
-            html_parts.append(f"<p style='margin:6px 0;'>• {inline_md(stripped[2:])}</p>")
-        elif re.match(r"^\d+\. ", stripped):
-            html_parts.append(f"<p style='margin:6px 0;'>{inline_md(stripped)}</p>")
+            html_parts.append(
+                f"<p style='margin:6px 0;line-height:1.75;'><span style='color:{color};font-weight:bold;'>•</span> {inline_md(stripped[2:])}</p>"
+            )
+        elif (m := re.match(r"^(\d+)\. (.*)$", stripped)):
+            html_parts.append(
+                f"<p style='margin:6px 0;line-height:1.75;'><span style='color:{color};font-weight:bold;'>{m.group(1)}.</span> {inline_md(m.group(2))}</p>"
+            )
         else:
-            html_parts.append(f"<p style='margin:8px 0;line-height:1.8;'>{inline_md(stripped)}</p>")
+            html_parts.append(f"<p style='margin:0 0 16px;line-height:1.75;font-size:15px;color:#333;'>{inline_md(stripped)}</p>")
 
     close_code()
     close_quote()

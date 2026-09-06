@@ -149,11 +149,11 @@ async function copyForWechat() {
   const d = await api.post<{ html: string }>('/api/v1/render/wechat', { content: content.value })
   const html = d.html
   try {
-    // 现代浏览器：以 text/html 富文本写入剪贴板，公众号编辑器粘贴即保留样式
+    // 只写 text/html 一种 flavor：附带 Markdown 原文的 text/plain 会触发
+    // 公众号编辑器的「检测到 Markdown 语法」提示
     await navigator.clipboard.write([
       new ClipboardItem({
         'text/html': new Blob([html], { type: 'text/html' }),
-        'text/plain': new Blob([content.value], { type: 'text/plain' }),
       }),
     ])
   } catch {

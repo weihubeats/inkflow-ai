@@ -372,11 +372,23 @@ def test_render_wechat_api(test_client):
     assert resp.status_code == 200
     html = resp.json()["html"]
     assert "<h2" in html and "style=" in html
-    assert "<strong>" in html
+    assert "<strong" in html
     assert 'href="https://example.com"' in html
 
     empty = test_client.post("/api/v1/render/wechat", json={"content": ""})
     assert empty.status_code == 200
+
+    # 分隔线转品牌分隔符，不再残留字面 ---
+    hr = test_client.post("/api/v1/render/wechat", json={"content": "第一段\n\n---\n\n第二段"})
+    hr_html = hr.json()["html"]
+    assert "---" not in hr_html
+    assert "border-top" in hr_html
+
+    # 品牌主题色应用到标题竖条/加粗
+    themed = test_client.post("/api/v1/render/wechat", json={"content": "## 小节\n\n**重点**"})
+    t_html = themed.json()["html"]
+    assert "border-left:4px solid #6366f1" in t_html
+    assert '<strong style="color:#6366f1;">' in t_html
 
 
 def test_markdown_to_html():
@@ -384,7 +396,7 @@ def test_markdown_to_html():
 
     html = markdown_to_wechat_html("# Hello\n\nSome **bold** text and `code`.\n\n> A quote")
     assert "style=" in html
-    assert "<strong>" in html
+    assert "<strong" in html
     assert "<blockquote" in html
 
 

@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     DEAI_PASS: bool = True
     # 公众号署名：生成文章末尾统一署名，替换掉模型随手编的"© 2024 技术博主"之类
     WECHAT_ACCOUNT_NAME: str = "小奏技术"
+    # 公众号排版品牌主题色（标题竖条/加粗强调/序号/链接等）
+    WECHAT_THEME_COLOR: str = "#6366f1"
     # 支持 {account} 占位符，会自动替换成 WECHAT_ACCOUNT_NAME
     WECHAT_FOOTER: str = "本文由「{account}」整理转发，仅供技术学习参考。"
     # 生成文章导出目录（生成完成后自动写 Markdown 到该目录，配图复制到其 images/ 子目录）
@@ -124,6 +126,8 @@ SETTING_SPECS: list[SettingSpec] = [
     SettingSpec("DEAI_PASS", "生成后自动去 AI 味", "generate", "bool", default="true",
                 help="创作模式正文写完自动对照 AI 味清单审查改写（忠实译模式不适用）"),
     SettingSpec("WECHAT_ACCOUNT_NAME", "公众号署名", "generate", default="小奏技术"),
+    SettingSpec("WECHAT_THEME_COLOR", "排版主题色", "generate", default="#6366f1",
+                help="公众号排版品牌色：标题竖条、加粗强调、序号、链接等"),
     SettingSpec("WECHAT_FOOTER", "文章页脚", "generate",
                 default="本文由「{account}」整理转发，仅供技术学习参考。",
                 help="支持 {account} 占位符"),
