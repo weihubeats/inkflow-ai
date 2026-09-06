@@ -56,7 +56,8 @@ def _reset_states_and_rows(session):
 def test_source_catalog_loads_builtin_types():
     sources = tsrc.get_sources()
     keys = {s.key for s in sources}
-    assert {"github", "github_python", "github_weekly", "hacker_news", "v2ex", "x_trends", "reddit", "reddit_programming"} <= keys
+    assert {"github", "github_weekly", "hacker_news", "v2ex", "x_trends", "reddit", "reddit_programming"} <= keys
+    assert "github_python" not in keys  # 已按需求移除，语言版可随时在目录里加回
     for s in sources:
         assert s.type in tsrc.HANDLERS
         assert s.enabled

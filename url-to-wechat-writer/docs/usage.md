@@ -81,7 +81,7 @@ cd frontend && npm install && npm run build
 
 | 类型 | 来源 |
 |---|---|
-| 开发者 | GitHub Trending 总榜、GitHub · Python（按语言）、GitHub · 本周热门（按周期） |
+| 开发者 | GitHub Trending 总榜、GitHub · 本周热门（按周期）；想要语言版（如 Python/Rust）在 `trending_sources.json` 加一条 `params: {"language": "python"}` 即可 |
 | 技术社区 | Hacker News 热榜、V2EX 热门、微信热文榜（24h 热文，附阅读数）、Reddit 热门（r/popular）、Reddit · programming（按版块） |
 | 社交媒体 | X 热门话题（当日趋势词，转任务后需手动粘贴推文） |
 

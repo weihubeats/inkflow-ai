@@ -15,16 +15,6 @@
       "enabled": true
     },
     {
-      "key": "github_python",
-      "name": "GitHub · Python",
-      "type": "github_trending",
-      "category": "dev",
-      "params": {
-        "language": "python"
-      },
-      "enabled": true
-    },
-    {
       "key": "github_weekly",
       "name": "GitHub · 本周热门",
       "type": "github_trending",
