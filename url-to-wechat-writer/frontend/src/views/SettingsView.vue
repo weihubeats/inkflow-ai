@@ -4,6 +4,7 @@ import { useMessage } from 'naive-ui'
 import { api } from '../api/client'
 import type { CatalogProvider, PromptItem, SettingsView, SettingSpec } from '../api/types'
 import { isSecretValue } from '../api/types'
+import SecretInput from '../components/SecretInput.vue'
 
 const message = useMessage()
 
@@ -14,6 +15,7 @@ const saving = ref(false)
 
 async function load() {
   view.value = await api.get<SettingsView>('/api/v1/settings')
+  revealed.value = {}
   const f: Record<string, string> = {}
   for (const spec of view.value.specs) {
     const v = view.value.config[spec.key]
@@ -107,6 +109,20 @@ function applyPreset(providerKey: string | null, kind: 'llm' | 'embedding') {
 const modelOptions = computed(() => catalog.value?.providers.flatMap((p) => p.chat_models.map((m) => ({ label: m.id, value: m.id }))) ?? [])
 void modelOptions
 
+// ---- 密钥明文查看 ----
+const revealed = ref<Record<string, boolean>>({})
+
+async function toggleReveal(key: string) {
+  if (revealed.value[key]) {
+    revealed.value[key] = false
+    form.value[key] = '' // 恢复「留空则不修改」语义
+    return
+  }
+  const d = await api.get<{ value: string }>(`/api/v1/settings/reveal/${key}`)
+  form.value[key] = d.value // 填入明文；此时保存等于原值回写，无害
+  revealed.value[key] = true
+}
+
 function secretPlaceholder(spec: SettingSpec): string {
   const v = view.value?.config[spec.key]
   if (isSecretValue(v)) {
@@ -177,13 +193,12 @@ async function savePrompt() {
           <n-gi :span="16" />
           <n-form-item-gi v-for="spec in specsOf('ai').filter((s) => s.key.startsWith('LLM_'))" :key="spec.key" :span="12" :label="spec.label">
             <n-select v-if="spec.type === 'select'" v-model:value="form[spec.key]" :options="spec.options.map((o) => ({ label: o, value: o }))" />
-            <n-input
-              v-else
-              v-model:value="form[spec.key]"
-              :type="spec.key === 'LLM_API_KEY' ? 'password' : 'text'"
-              show-password-on="click"
-              :placeholder="spec.type === 'secret' ? secretPlaceholder(spec) : spec.placeholder"
+            <secret-input
+              v-else-if="spec.type === 'secret'"
+              :value="form[spec.key]" :placeholder="secretPlaceholder(spec)" :revealed="!!revealed[spec.key]"
+              @update:value="(v: string) => (form[spec.key] = v)" @toggle="toggleReveal(spec.key)"
             />
+            <n-input v-else v-model:value="form[spec.key]" :placeholder="spec.placeholder" />
           </n-form-item-gi>
           <n-gi :span="24"><n-divider style="margin: 4px 0" /></n-gi>
           <n-form-item-gi :span="8" label="Embedding 服务商预设">
@@ -192,13 +207,12 @@ async function savePrompt() {
           <n-gi :span="16" />
           <n-form-item-gi v-for="spec in specsOf('ai').filter((s) => s.key.startsWith('EMBEDDING_'))" :key="spec.key" :span="12" :label="spec.label">
             <n-select v-if="spec.type === 'select'" v-model:value="form[spec.key]" :options="spec.options.map((o) => ({ label: o, value: o }))" />
-            <n-input
-              v-else
-              v-model:value="form[spec.key]"
-              :type="spec.key === 'EMBEDDING_API_KEY' ? 'password' : 'text'"
-              show-password-on="click"
-              :placeholder="spec.type === 'secret' ? secretPlaceholder(spec) : spec.placeholder"
+            <secret-input
+              v-else-if="spec.type === 'secret'"
+              :value="form[spec.key]" :placeholder="secretPlaceholder(spec)" :revealed="!!revealed[spec.key]"
+              @update:value="(v: string) => (form[spec.key] = v)" @toggle="toggleReveal(spec.key)"
             />
+            <n-input v-else v-model:value="form[spec.key]" :placeholder="spec.placeholder" />
           </n-form-item-gi>
         </n-grid>
       </n-card>
@@ -212,13 +226,12 @@ async function savePrompt() {
           <n-form-item-gi v-for="spec in specsOf(group)" :key="spec.key" :span="spec.key === 'WECHAT_FOOTER' || spec.key === 'ARTICLE_OUTPUT_DIR' ? 16 : 12" :label="spec.label">
             <n-select v-if="spec.type === 'select'" v-model:value="form[spec.key]" :options="spec.options.map((o) => ({ label: o, value: o }))" />
             <n-switch v-else-if="spec.type === 'bool'" v-model:value="form[spec.key]" checked-value="true" unchecked-value="false" />
-            <n-input
-              v-else
-              v-model:value="form[spec.key]"
-              :type="spec.type === 'secret' ? 'password' : 'text'"
-              show-password-on="click"
-              :placeholder="spec.type === 'secret' ? secretPlaceholder(spec) : spec.placeholder"
+            <secret-input
+              v-else-if="spec.type === 'secret'"
+              :value="form[spec.key]" :placeholder="secretPlaceholder(spec)" :revealed="!!revealed[spec.key]"
+              @update:value="(v: string) => (form[spec.key] = v)" @toggle="toggleReveal(spec.key)"
             />
+            <n-input v-else v-model:value="form[spec.key]" :placeholder="spec.placeholder" />
           </n-form-item-gi>
         </n-grid>
       </n-card>

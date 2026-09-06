@@ -254,6 +254,22 @@ def test_corpus_import_and_list(test_client, tmp_path):
 # 设置
 # ---------------------------------------------------------------------------
 
+def test_settings_reveal_secret(test_client):
+    """secret 配置支持按需查看明文；非 secret 键拒绝。"""
+    test_client.post("/api/v1/settings", json={"config": {"GITHUB_TOKEN": "ghp_visible_token"}})
+    r = test_client.get("/api/v1/settings/reveal/GITHUB_TOKEN")
+    assert r.status_code == 200
+    assert r.json()["value"] == "ghp_visible_token"
+
+    bad = test_client.get("/api/v1/settings/reveal/LLM_MODEL")
+    assert bad.status_code == 400
+
+    unknown = test_client.get("/api/v1/settings/reveal/NOPE")
+    assert unknown.status_code == 400
+
+    test_client.post("/api/v1/settings/reset")
+
+
 def test_settings_get_and_save(test_client):
     data = test_client.get("/api/v1/settings").json()
     assert set(data["groups"]) >= {"ai", "fetch", "generate"}

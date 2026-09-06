@@ -33,6 +33,17 @@ def get_settings():
     }
 
 
+@router.get("/settings/reveal/{key}")
+def reveal_setting(key: str):
+    """按需查看 secret 配置项的明文（本机单人工具，不做鉴权；仅 secret 键支持）。"""
+    spec = next((s for s in SETTING_SPECS if s.key == key), None)
+    if spec is None:
+        raise ValueError(f"未知配置项：{key}")
+    if spec.type != "secret":
+        raise ValueError("仅 secret 配置项支持查看明文")
+    return {"key": key, "value": get_runtime_config().get(key, "")}
+
+
 @router.post("/settings")
 def save_settings(body: SaveSettingsRequest):
     values = {
