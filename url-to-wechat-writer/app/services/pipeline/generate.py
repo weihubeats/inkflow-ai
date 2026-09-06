@@ -127,11 +127,12 @@ class GenerationStages:
         return content or "## 开头引入\n\n生成失败，请重试。"
 
     def titles(self, summary: str, angle: str, style_context: str, user_req: str,
-               category: str) -> list[dict]:
+               category: str, key_data: list | None = None) -> list[dict]:
         prompt = render_prompt(
             "titles",
             title="", summary=summary, angle=angle, style_context=style_context,
             user_requirements=user_req or "无特殊要求", brand_name=_brand_name(),
+            key_data=key_data or [],
         )
         _record_rendered(self.recorder, "titles", prompt)
         self.recorder.used["titles"] = f"titles（{category or '全局'}）"

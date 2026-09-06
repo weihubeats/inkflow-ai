@@ -185,7 +185,8 @@ def process_job(job_id: int) -> None:
         # ---- 标题 ----
         update_job_progress(job_id, "titling")
         titles = stages.titles(understood["summary"], understood["angle"], style_context,
-                               job.user_requirements or "", category=category)
+                               job.user_requirements or "", category=category,
+                               key_data=understood["key_data"])
 
         if _is_cancelled(job_id):
             return
