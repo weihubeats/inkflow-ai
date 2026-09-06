@@ -34,11 +34,13 @@ def list_sources():
 
 
 @router.get("/trending/items")
-def list_items(source: str, date: str | None = None, limit: int = 20, offset: int = 0):
+def list_items(source: str, date: str | None = None, limit: int = 20, offset: int = 0,
+               kind: str | None = None):
     limit = min(max(limit, 1), 500)
     offset = max(offset, 0)
-    data = trending.list_items(source_key=source, date=date, limit=limit, offset=offset)
+    data = trending.list_items(source_key=source, date=date, limit=limit, offset=offset, kind=kind)
     return {"source": source, "date": data["date"], "total": data["total"],
+            "kind_counts": data.get("kind_counts", {}),
             "items": [_item_dict(r) for r in data["items"]]}
 
 

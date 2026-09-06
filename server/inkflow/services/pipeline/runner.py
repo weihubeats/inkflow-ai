@@ -134,6 +134,8 @@ def process_job(job_id: int) -> None:
         job_images: list[dict] = []
         if parsed.images:
             job_images = download_images(parsed.images, Path(settings.IMAGE_DIR) / f"job_{job_id}")
+            logger.info("Job %s images: found %d urls, downloaded %d",
+                        job_id, len(parsed.images), len(job_images))
         if job_images:
             job.images_json = [{"url": im["url"], "file_path": im["file_path"], "web_path": im["web_path"]}
                                for im in job_images]

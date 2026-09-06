@@ -349,3 +349,75 @@ def test_deai_stage_rejects_unusable_output():
     stages = GenerationStages(BadDeaiProvider())
     original = "## 开头引入\n\n正文内容"
     assert stages.deai(original) == original
+
+
+def test_titles_second_chance_without_json_mode():
+    """JSON 模式被网关拒绝时，去掉 response_format 重试一次，成功则不记降级。"""
+    from inkflow.services.llm import MockLLMProvider
+
+    calls = []
+
+    class FlakyJsonProvider(MockLLMProvider):
+        def complete(self, request):
+            calls.append(bool(request.get("expect_json")))
+            if request.get("task") == "titles" and request.get("expect_json"):
+                raise ValueError("gateway rejects response_format")
+            return super().complete(request)
+
+    stages = GenerationStages(FlakyJsonProvider())
+    titles = stages.titles(summary="s", angle="a", style_context="",
+                           user_req="", category="", key_data=[])
+    assert len(titles) == 10
+    assert calls == [True, False]  # 先 JSON 模式，再普通模式
+    assert titles[0]["style"] == "干货型"  # 第二次拿到了真标题，不是占位
+    assert stages.recorder.warnings == []
+
+
+def test_titles_fallback_warns_and_placeholders():
+    """模型彻底不可用时用占位标题，并记录降级告警供排查。"""
+    from inkflow.services.llm import MockLLMProvider
+
+    class DeadProvider(MockLLMProvider):
+        def complete(self, request):
+            raise RuntimeError("network down")
+
+    stages = GenerationStages(DeadProvider())
+    titles = stages.titles(summary="s", angle="a", style_context="",
+                           user_req="", category="", key_data=[])
+    assert len(titles) == 10
+    assert all(t["text"].startswith("模拟标题") for t in titles)
+    assert any("标题生成失败" in w for w in stages.recorder.warnings)
+
+
+def test_understand_fallback_warns():
+    """理解失败兜底时同样记录告警。"""
+    from inkflow.services.llm import MockLLMProvider
+
+    class DeadProvider(MockLLMProvider):
+        def complete(self, request):
+            raise RuntimeError("network down")
+
+    from inkflow.models import ParsedContent
+    stages = GenerationStages(DeadProvider())
+    parsed = ParsedContent(source_id=0, title="t", plain_text="正文", markdown_text="正文")
+    data = stages.understand(parsed, user_req="", source_type="blog")
+    assert data["summary"] == "无法理解内容摘要。"
+    assert any("素材理解失败" in w for w in stages.recorder.warnings)
+
+
+def test_article_failure_shows_reason():
+    """正文生成失败时占位 + 告警里带失败原因。"""
+    from inkflow.services.llm import MockLLMProvider
+
+    class DeadProvider(MockLLMProvider):
+        def complete(self, request):
+            raise RuntimeError("LLM API error (HTTP 429): rate limited, retry later")
+
+    stages = GenerationStages(DeadProvider())
+    content = stages.article(
+        title="t", summary="s", key_points=[], angle="a", sections=[],
+        style_context="", user_req="", category="", source_content="正文",
+        key_data=[], source_url="https://example.com", source_type="blog",
+    )
+    assert "生成失败" in content
+    assert any("正文生成失败" in w and "429" in w for w in stages.recorder.warnings)

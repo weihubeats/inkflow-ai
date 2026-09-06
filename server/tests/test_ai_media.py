@@ -135,3 +135,60 @@ def test_migration_0006_creates_table():
     finally:
         settings.DATABASE_URL = old_url
         db_mod.reset_engine()
+
+
+def test_video_links_source_image(test_client):
+    img = _upload(test_client, "src.png", PNG, "image/png", prompt="mountain castle")
+    try:
+        # 视频关联源图片
+        r = test_client.post(
+            "/api/v1/ai-media/upload",
+            files={"file": ("clip.mp4", MP4, "video/mp4")},
+            data={"prompt": "castle flythrough", "source_id": str(img["id"])},
+        )
+        assert r.status_code == 200, r.text
+        vid = r.json()
+        assert vid["source_id"] == img["id"]
+        assert vid["source"]["filename"] == img["filename"]
+
+        # 图片卡能看到派生计数，按 source_id 可筛出该视频
+        got = test_client.get("/api/v1/ai-media?kind=image&limit=500").json()
+        img_row = next(i for i in got["items"] if i["id"] == img["id"])
+        assert img_row["derived_count"] >= 1
+        children = test_client.get(f"/api/v1/ai-media?source_id={img['id']}").json()
+        assert {i["id"] for i in children["items"]} >= {vid["id"]}
+
+        # 源必须是图片：视频不能当源，不存在的 id 也不行；图片也不能关联源
+        bad_src = test_client.post(
+            "/api/v1/ai-media/upload",
+            files={"file": ("c2.mp4", MP4, "video/mp4")},
+            data={"prompt": "x", "source_id": str(vid["id"])},
+        )
+        assert bad_src.status_code == 400
+        img_src = test_client.post(
+            "/api/v1/ai-media/upload",
+            files={"file": ("c4.png", PNG, "image/png")},
+            data={"prompt": "x", "source_id": str(img["id"])},
+        )
+        assert img_src.status_code == 400
+        missing = test_client.post(
+            "/api/v1/ai-media/upload",
+            files={"file": ("c3.mp4", MP4, "video/mp4")},
+            data={"prompt": "x", "source_id": "999999"},
+        )
+        assert missing.status_code == 400
+
+        # 编辑可换源 / 解绑
+        upd = test_client.put(f"/api/v1/ai-media/{vid['id']}",
+                              json={"source_id": None}).json()
+        assert upd["source_id"] is None and upd["source"] is None
+        test_client.put(f"/api/v1/ai-media/{vid['id']}", json={"source_id": img["id"]})
+
+        # 删除源图片：视频保留但解除关联
+        assert test_client.delete(f"/api/v1/ai-media/{img['id']}").status_code == 200
+        orphan = test_client.get(f"/api/v1/ai-media?source_id={img['id']}").json()
+        assert orphan["total"] == 0
+        assert test_client.delete(f"/api/v1/ai-media/{vid['id']}").status_code == 200
+    finally:
+        for aid in (img["id"],):
+            test_client.delete(f"/api/v1/ai-media/{aid}")

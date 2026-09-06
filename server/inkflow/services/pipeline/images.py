@@ -108,12 +108,37 @@ def _guess_ext(url: str, content_type: str) -> str:
     return ext if ext in _ALLOWED_EXT else ".png"
 
 
+# 下载时的浏览器身份（部分站点如 mmbiz.qpic.cn 会拦默认 UA/空 Referer 盗链）
+_BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+               "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+
+# raw.githubusercontent.com 默认分支猜错时换另一个重试
+_RAW_BRANCH_RE = re.compile(r"^(https://raw\.githubusercontent\.com/[^/]+/[^/]+/)(main|master)(/.*)$")
+
+
+def _alt_branch_url(url: str) -> str | None:
+    m = _RAW_BRANCH_RE.match(url)
+    if not m:
+        return None
+    other = "master" if m.group(2) == "main" else "main"
+    return f"{m.group(1)}{other}{m.group(3)}"
+
+
 def _download_one(url: str, dest_dir: Path, filename: str, max_bytes: int) -> Path | None:
     """下载单张图片到 dest_dir，返回本地路径；失败或超限返回 None。"""
     try:
-        with httpx.Client(timeout=15, follow_redirects=True) as client:
-            resp = client.get(url)
-            resp.raise_for_status()
+        headers = {"User-Agent": _BROWSER_UA, "Referer": f"{urlparse(url).scheme}://{urlparse(url).netloc}/"}
+        with httpx.Client(timeout=15, follow_redirects=True, headers=headers) as client:
+            try:
+                resp = client.get(url)
+                resp.raise_for_status()
+            except Exception:
+                alt = _alt_branch_url(url)
+                if not alt:
+                    raise
+                resp = client.get(alt)
+                resp.raise_for_status()
+                url = alt
             content = resp.content
         content_type = resp.headers.get("content-type", "")
         if len(content) < 32 or len(content) > max_bytes:

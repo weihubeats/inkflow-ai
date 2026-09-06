@@ -264,8 +264,14 @@ def list_sources() -> dict:
     }
 
 
-def list_items(source_key: str, date: str | None = None, limit: int = 100, offset: int = 0) -> dict:
-    """某来源某天（默认最近有数据的一天）的榜单（含总数，支持分页）。"""
+def list_items(source_key: str, date: str | None = None, limit: int = 100, offset: int = 0,
+               kind: str | None = None) -> dict:
+    """某来源某天（默认最近有数据的一天）的榜单（含总数，支持分页与内容类型筛选）。
+
+    kind 过滤在 Python 侧做：单日单来源条目很少（去重后一般 <= 50），且能统一兼容
+    extra 里没有 kind 的老数据（微信来源默认记为图文）。
+    """
+    from inkflow.services.trending_sources import WECHAT_KIND_IMAGE
     session = get_session()
     try:
         if not date:
@@ -276,12 +282,32 @@ def list_items(source_key: str, date: str | None = None, limit: int = 100, offse
                 .limit(1)
             ).first()
             date = latest or trending_date()
-        base = select(TrendingItem).where(TrendingItem.source_key == source_key, TrendingItem.date == date)
-        total = len(session.exec(base).all())
         rows = session.exec(
-            base.order_by(col(TrendingItem.rank)).offset(offset).limit(limit)
+            select(TrendingItem)
+            .where(TrendingItem.source_key == source_key, TrendingItem.date == date)
+            .order_by(col(TrendingItem.rank))
         ).all()
-        return {"date": date, "items": rows, "total": total}
+
+        def kind_of(r: TrendingItem) -> str | None:
+            k = (r.extra_json or {}).get("kind")
+            if k:
+                return str(k)
+            # 老数据兼容：微信来源历史条目全是公众号图文链接
+            source = find_source(source_key)
+            if source is not None and source.type == "wechat_hot":
+                return WECHAT_KIND_IMAGE
+            return None
+
+        kind_counts: dict[str, int] = {}
+        for r in rows:
+            k = kind_of(r)
+            if k:
+                kind_counts[k] = kind_counts.get(k, 0) + 1
+        if kind:
+            rows = [r for r in rows if kind_of(r) == kind]
+        total = len(rows)
+        return {"date": date, "items": rows[offset:offset + limit], "total": total,
+                "kind_counts": kind_counts}
     finally:
         session.close()
 
@@ -289,6 +315,7 @@ def list_items(source_key: str, date: str | None = None, limit: int = 100, offse
 def item_to_job(item_id: int) -> int:
     """把热点条目转成一篇生成任务（创作模式，描述与 AI 摘要作为写作要求）。"""
     from inkflow.services.jobs import create_job
+    from inkflow.services.trending_sources import WECHAT_KIND_LABELS
 
     session = get_session()
     try:
@@ -297,14 +324,21 @@ def item_to_job(item_id: int) -> int:
             raise ValueError(f"热点条目 {item_id} 不存在")
         sources = {s["key"]: s["name"] for s in list_sources()["sources"]}
         source_name = sources.get(item.source_key, item.source_key)
+        kind = (item.extra_json or {}).get("kind")
+        kind_label = WECHAT_KIND_LABELS.get(str(kind), "文章") if kind else "文章"
+        extra_hint = ""
+        if str(kind) == "video":
+            extra_hint = ("注意：这是一条视频内容，链接通常抓不到正文；"
+                          "任务创建后若抓取失败，请在重试弹窗里粘贴视频口播文案/简介后再生成。")
         job_id = create_job(
             url=item.url,
             generation_mode="creative",
             user_requirements=(
-                f"这是一篇来自「{source_name}」热点榜的文章素材。条目：{truncate(item.title, 200)}。"
+                f"这是一篇来自「{source_name}」热点榜的{kind_label}素材。条目：{truncate(item.title, 200)}。"
                 f"条目说明：{item.description or '（无）'}。"
                 f"AI 摘要：{item.ai_summary or ''}。"
                 f"要求：写一篇公众号文章，讲清楚它是什么、为什么值得关注、有什么亮点，如适用再给出上手方法。"
+                f"{extra_hint}"
             ),
         )
         return job_id

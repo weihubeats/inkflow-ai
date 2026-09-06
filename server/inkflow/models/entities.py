@@ -98,6 +98,7 @@ class AiMedia(SQLModel, table=True):
     mime_type: Optional[str] = Field(default=None)
     prompt: str = Field(default="")  # 生成用的提示词
     model: Optional[str] = Field(default=None)  # 生成模型（如 flux/sora/midjourney，可空）
+    source_id: Optional[int] = Field(default=None, foreign_key="ai_media.id", index=True)  # 图生视频：源图片记录
     created_at: datetime = Field(default_factory=utcnow)
 
 

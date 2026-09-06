@@ -187,24 +187,39 @@ const editVisible = ref(false)
 const editing = ref<AiMediaItem | null>(null)
 const editPrompt = ref('')
 const editModel = ref('')
+const editSourceId = ref<number | null>(null)
+const imageOptions = ref<{ label: string; value: number | null }[]>([])
 
-function openEdit(m: AiMediaItem) {
+async function openEdit(m: AiMediaItem) {
   editing.value = m
   editPrompt.value = m.prompt || ''
   editModel.value = m.model || ''
+  editSourceId.value = m.source_id ?? null
   editVisible.value = true
+  try {
+    const data = await api.get<{ items: AiMediaItem[] }>('/api/v1/ai-media?kind=image&limit=100')
+    imageOptions.value = [
+      { label: '（无，不关联）', value: null },
+      ...data.items.filter((i) => i.id !== m.id)
+        .map((i) => ({ label: `#${i.id} ${i.filename}`, value: i.id })),
+    ]
+  } catch {
+    imageOptions.value = [{ label: '（无，不关联）', value: null }]
+  }
 }
 
 async function saveEdit() {
   if (!editing.value) return
-  const updated = await api.put<AiMediaItem>(`/api/v1/ai-media/${editing.value.id}`, {
-    prompt: editPrompt.value,
-    model: editModel.value,
-  })
+  const body: Record<string, unknown> = { prompt: editPrompt.value, model: editModel.value }
+  if (editing.value.kind === 'video') body.source_id = editSourceId.value
+  const updated = await api.put<AiMediaItem>(`/api/v1/ai-media/${editing.value.id}`, body)
   editing.value.prompt = updated.prompt
   editing.value.model = updated.model
+  editing.value.source_id = updated.source_id
+  editing.value.source = updated.source
+  editing.value.derived_count = updated.derived_count
   editVisible.value = false
-  message.success('提示词已更新')
+  message.success('已更新')
 }
 
 function removeMedia(m: AiMediaItem) {
@@ -234,6 +249,72 @@ function fmtSize(n: number): string {
   if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
   if (n >= 1024) return `${(n / 1024).toFixed(0)} KB`
   return `${n} B`
+}
+
+// ---- 基于图片生成视频（图生视频：先有图，再传视频并关联） ----
+const videoModalVisible = ref(false)
+const videoSource = ref<AiMediaItem | null>(null)
+const videoFile = ref<File | null>(null)
+const videoUrl = ref('')
+const videoPrompt = ref('')
+const videoModel = ref('')
+const videoSaving = ref(false)
+
+function openVideoFromImage(m: AiMediaItem) {
+  videoSource.value = m
+  videoFile.value = null
+  videoUrl.value = ''
+  videoPrompt.value = m.prompt || ''
+  videoModel.value = m.model || ''
+  videoModalVisible.value = true
+}
+
+function onVideoFileChange(e: Event) {
+  const input = e.target as HTMLInputElement
+  const f = input.files?.[0]
+  input.value = ''
+  if (!f) return
+  if (!isValidMediaFile(f)) {
+    message.error(`不支持的文件格式，仅支持 ${ALLOWED_EXT.join(' / ')}`)
+    return
+  }
+  videoFile.value = f
+}
+
+async function submitVideoFromImage() {
+  if (!videoSource.value) return
+  if (!videoFile.value && !videoUrl.value.trim()) {
+    message.warning('请选择视频文件或粘贴视频地址')
+    return
+  }
+  if (!videoPrompt.value.trim()) {
+    message.warning('请填写提示词（必填）')
+    return
+  }
+  videoSaving.value = true
+  try {
+    if (videoFile.value) {
+      const form = new FormData()
+      form.append('file', videoFile.value, videoFile.value.name)
+      form.append('prompt', videoPrompt.value.trim())
+      form.append('model', videoModel.value.trim())
+      form.append('source_id', String(videoSource.value.id))
+      await api.upload<AiMediaItem>('/api/v1/ai-media/upload', form)
+    } else {
+      await api.post<AiMediaItem>('/api/v1/ai-media/from-url', {
+        url: videoUrl.value.trim(),
+        prompt: videoPrompt.value.trim(),
+        model: videoModel.value.trim(),
+        source_id: videoSource.value.id,
+      })
+    }
+    message.success('视频已关联源图片并加入媒体库')
+    videoModalVisible.value = false
+    page.value = 1
+    await load()
+  } finally {
+    videoSaving.value = false
+  }
 }
 
 onMounted(load)
@@ -288,22 +369,36 @@ onMounted(load)
             v-if="m.kind === 'image'"
             :src="m.web_path"
             width="100%"
+            height="160"
             :preview-src="m.web_path"
             object-fit="cover"
-            style="border-radius: 8px"
+            class="thumb"
           />
           <video
             v-else
             :src="m.web_path"
             controls
             preload="metadata"
-            style="width: 100%; border-radius: 8px; background: #000"
+            class="thumb thumb-video"
           />
           <div class="media-name" :title="m.filename">
             <n-tag size="tiny" :bordered="false" :type="m.kind === 'video' ? 'warning' : 'info'">
               {{ m.kind === 'video' ? '视频' : '图片' }}
             </n-tag>
+            <n-tag v-if="m.kind === 'image' && m.derived_count > 0" size="tiny" :bordered="false" type="success">
+              🎬×{{ m.derived_count }}
+            </n-tag>
             <span class="name">{{ m.filename }}</span>
+          </div>
+          <div v-if="m.kind === 'video' && m.source" class="source-row" :title="m.source.filename">
+            <n-image
+              :src="m.source.web_path" :preview-src="m.source.web_path"
+              height="44" width="44" object-fit="cover" class="source-thumb"
+            />
+            <div class="source-meta">
+              <n-tag size="tiny" :bordered="false" type="info">源图片</n-tag>
+              <span class="source-name">#{{ m.source.id }} {{ m.source.filename }}</span>
+            </div>
           </div>
           <n-text v-if="m.model" depth="3" class="model">模型：{{ m.model }}</n-text>
           <template v-if="m.prompt">
@@ -321,6 +416,9 @@ onMounted(load)
           <n-text depth="3" class="meta">{{ fmtSize(m.size_bytes) }} · {{ fmtTime(m.created_at || '') }}</n-text>
           <div class="media-actions">
             <n-button size="tiny" @click="copyPrompt(m)">复制提示词</n-button>
+            <n-button v-if="m.kind === 'image'" size="tiny" type="primary" ghost @click="openVideoFromImage(m)">
+              🎬 生成视频
+            </n-button>
             <n-button size="tiny" @click="openEdit(m)">编辑</n-button>
             <n-button size="tiny" type="error" ghost @click="removeMedia(m)">删除</n-button>
           </div>
@@ -408,15 +506,60 @@ onMounted(load)
     </n-modal>
 
     <!-- 编辑提示词 -->
-    <n-modal v-model:show="editVisible" preset="card" title="编辑提示词" style="width: 520px">
+    <n-modal v-model:show="editVisible" preset="card" title="编辑" style="width: 520px">
       <n-space vertical size="medium" style="width: 100%">
         <n-input v-model:value="editPrompt" type="textarea" :rows="5" placeholder="提示词" />
         <n-input v-model:value="editModel" placeholder="模型（可选）" />
+        <div v-if="editing?.kind === 'video'">
+          <div class="req-label">源图片（图生视频关联，可清空）</div>
+          <n-select v-model:value="editSourceId" :options="imageOptions" filterable clearable />
+        </div>
       </n-space>
       <template #footer>
         <n-space justify="end">
           <n-button @click="editVisible = false">取消</n-button>
           <n-button type="primary" @click="saveEdit">保存</n-button>
+        </n-space>
+      </template>
+    </n-modal>
+
+    <!-- 基于图片生成视频 -->
+    <n-modal v-model:show="videoModalVisible" preset="card" title="基于图片生成视频" style="width: 560px">
+      <n-space vertical size="medium" style="width: 100%">
+        <div v-if="videoSource" class="source-row" :title="videoSource.filename">
+          <n-image
+            :src="videoSource.web_path" :preview-src="videoSource.web_path"
+            height="56" width="56" object-fit="cover" class="source-thumb"
+          />
+          <div class="source-meta">
+            <n-tag size="tiny" :bordered="false" type="info">源图片</n-tag>
+            <span class="source-name">#{{ videoSource.id }} {{ videoSource.filename }}</span>
+          </div>
+        </div>
+        <div>
+          <div class="req-label">视频文件（与地址二选一）</div>
+          <n-space>
+            <input type="file" accept="video/*" style="font-size: 12px" @change="onVideoFileChange" />
+            <n-text v-if="videoFile" depth="3" style="font-size: 12px">{{ videoFile.name }}</n-text>
+          </n-space>
+        </div>
+        <div>
+          <div class="req-label">视频地址（与文件二选一）</div>
+          <n-input v-model:value="videoUrl" placeholder="粘贴已生成的视频地址" />
+        </div>
+        <div>
+          <div class="req-label">提示词 <span class="req">*</span></div>
+          <n-input v-model:value="videoPrompt" type="textarea" :rows="4" placeholder="图生视频用的提示词（已带入源图片提示词，可改）" />
+        </div>
+        <div>
+          <div class="req-label">模型</div>
+          <n-input v-model:value="videoModel" placeholder="可选，如 sora / pika / runaway" />
+        </div>
+      </n-space>
+      <template #footer>
+        <n-space justify="end">
+          <n-button @click="videoModalVisible = false">取消</n-button>
+          <n-button type="primary" :loading="videoSaving" @click="submitVideoFromImage">保存视频</n-button>
         </n-space>
       </template>
     </n-modal>
@@ -431,6 +574,21 @@ onMounted(load)
 }
 .media-card :deep(.n-card__content) {
   padding: 10px;
+}
+/* 缩略图定高，点开放大（图片走 n-image 内置预览，视频保留内联播放） */
+.thumb {
+  border-radius: 8px;
+  cursor: zoom-in;
+}
+.thumb :deep(img) {
+  border-radius: 8px;
+}
+.thumb-video {
+  width: 100%;
+  height: 160px;
+  object-fit: cover;
+  background: #000;
+  cursor: default;
 }
 .media-name {
   display: flex;
@@ -469,6 +627,34 @@ onMounted(load)
 }
 .meta {
   font-size: 11px;
+}
+.source-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+  padding: 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.source-thumb {
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.source-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  min-width: 0;
+}
+.source-name {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.65);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 .media-actions {
   display: flex;

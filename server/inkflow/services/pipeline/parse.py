@@ -11,6 +11,9 @@ from inkflow.core.utils import detect_language, strip_html
 from inkflow.models import ParsedContent, Source
 from inkflow.services.pipeline.images import extract_image_urls, is_junk_github_image, is_junk_github_image_by_alt
 
+# github.com/<owner>/<repo>/blob/<branch>/<path> → raw 直链（分支从 URL 里直接取）
+_GITHUB_BLOB_RE = re.compile(r"^https?://github\.com/([^/]+)/([^/]+)/blob/([^/]+)/(.+)$")
+
 
 @dataclass
 class ParsedResult:
@@ -113,7 +116,13 @@ def extract_source_images(source: Source) -> list[str]:
 
 
 def _extract_github_images(source: Source) -> list[str]:
-    """GitHub README 多为 Markdown，取 ![](url) 及 alt 文本；装饰图按域名/路径/alt 过滤。"""
+    """GitHub README 多为 Markdown，取 ![](url) 及 alt 文本；装饰图按域名/路径/alt 过滤。
+
+    README 里的相对路径按 ``github.com/<owner>/<repo>`` 解析是 404 的，
+    必须转成 ``raw.githubusercontent.com`` 才能下载。"""
+    md = source.metadata_json or {}
+    owner, repo = md.get("owner", ""), md.get("repo", "")
+    branch = md.get("default_branch") or "main"
     base_url = source.url or ""
     result: list[str] = []
 
@@ -126,15 +135,28 @@ def _extract_github_images(source: Source) -> list[str]:
             return False
         return True
 
+    def _resolve(src: str) -> str:
+        raw = (src or "").strip().split("?")[0]
+        blob_m = _GITHUB_BLOB_RE.match(raw)
+        if blob_m:
+            return (f"https://raw.githubusercontent.com/{blob_m.group(1)}/"
+                    f"{blob_m.group(2)}/{blob_m.group(3)}/{blob_m.group(4)}")
+        if raw.lower().startswith(("http://", "https://")):
+            return raw
+        if owner and repo and raw and not raw.startswith("#"):
+            return (f"https://raw.githubusercontent.com/{owner}/{repo}/"
+                    f"{branch}/{raw.lstrip('/')}")
+        return urljoin(base_url, raw)
+
     if source.raw_html:
         for src in re.findall(r'<img[^>]+(?:src|data-src)\s*=\s*["\']([^"\']+)["\']', source.raw_html, re.IGNORECASE):
-            full = urljoin(base_url, (src or "").strip().split("?")[0])
+            full = _resolve(src)
             if full.startswith(("http://", "https://")) and _accept(full, ""):
                 result.append(full)
     if source.raw_text:
         for m in re.finditer(r"!\[\s*([^\]]*)\s*\]\(\s*([^)\s]+)\s*\)", source.raw_text):
             alt, src = m.group(1), m.group(2)
-            full = urljoin(base_url, (src or "").strip().split("?")[0])
+            full = _resolve(src)
             if full.startswith(("http://", "https://")) and _accept(full, alt):
                 result.append(full)
     return result

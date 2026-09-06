@@ -12,7 +12,7 @@ from inkflow.api import jobs as jobs_api
 from inkflow.api import ai_media as ai_media_api
 from inkflow.api import articles as articles_api
 from inkflow.api import images as images_api
-from inkflow.api import meta, settings as settings_api, style as style_api, trending as trending_api
+from inkflow.api import meta, settings as settings_api, stats as stats_api, style as style_api, trending as trending_api
 from inkflow.core.config import BASE_DIR, settings
 from inkflow.core.errors import AppError, app_error_handler, unhandled_error_handler, value_error_handler
 from inkflow.db import dispose_engine, init_db
@@ -38,7 +38,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="InkFlow · AI 自媒体工场", lifespan=lifespan)
 
     # --- API ---
-    for router in (meta.router, jobs_api.router, ai_media_api.router, articles_api.router, images_api.router, style_api.router, settings_api.router, trending_api.router):
+    for router in (meta.router, stats_api.router, jobs_api.router, ai_media_api.router, articles_api.router, images_api.router, style_api.router, settings_api.router, trending_api.router):
         app.include_router(router, prefix="/api/v1")
 
     @app.get("/api/v1/health", include_in_schema=False)

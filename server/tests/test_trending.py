@@ -353,6 +353,60 @@ def test_parse_wechat_hot():
     assert items[0]["title"] == "AI 编程一周实录：效率翻倍"
     assert items[0]["extra"]["heat"] == "10.0万"
     assert items[0]["url"].startswith("https://mp.weixin.qq.com/")
+    assert items[0]["extra"]["kind"] == "image"  # 公众号图文默认记为图文
+    assert items[0]["extra"]["author"] is None  # 热文榜行内无作者
+
+
+def test_parse_wechat_video_row_shape():
+    """视频榜行：排名 | 标题 | 公众号名称（无阅读数），作者要能提取。"""
+    html_text = """
+    <html><body><table><tr><td>1.</td>
+      <td><a href="http://mp.weixin.qq.com/s?__biz=abc">“00后”曹博，记大功！</a></td>
+      <td>人民日报</td><td><a href="http://mp.weixin.qq.com/s?__biz=abc">详</a></td></tr>
+    </table></body></html>
+    """
+    items = tsrc._parse_wechat_hot(html_text)
+    assert len(items) == 1
+    assert items[0]["extra"]["author"] == "人民日报"
+    assert items[0]["extra"]["heat"] is None
+
+
+def test_classify_wechat_kind():
+    c = tsrc.classify_wechat_kind
+    assert c("https://mp.weixin.qq.com/s?__biz=abc") == "image"
+    assert c("https://mp.weixin.qq.com/mp/appmsgalbum?__biz=abc") == "image"
+    assert c("https://mp.weixin.qq.com/mp/video?vid=123") == "video"
+    assert c("https://channels.weixin.qq.com/abc") == "video"
+    assert c("https://v.qq.com/x/page/a.html") == "video"
+    assert c("https://www.bilibili.com/video/BV1xx") == "video"
+    assert c("https://www.douyin.com/video/123") == "video"
+    assert c("https://example.com/blog/hello") == "article"
+    assert c("") == "article"
+
+
+def test_list_items_kind_filter(session):
+    _make_item(session, source_key="wechat", rank=1, title="图文-a",
+               url="https://mp.weixin.qq.com/s?__biz=a", extra={"kind": "image", "heat": "10.0万"})
+    _make_item(session, source_key="wechat", rank=2, title="视频-b",
+               url="https://v.qq.com/x/page/b.html", extra={"kind": "video"})
+    _make_item(session, source_key="wechat", rank=3, title="老数据-c",
+               url="https://mp.weixin.qq.com/s?__biz=c", extra={"heat": "5.0万"})  # 无 kind，老数据
+    data = ts.list_items("wechat", date="2026-09-05")
+    assert data["total"] == 3
+    assert data["kind_counts"] == {"image": 2, "video": 1}  # 老数据默认记图文
+    only_video = ts.list_items("wechat", date="2026-09-05", kind="video")
+    assert only_video["total"] == 1
+    assert only_video["items"][0].title == "视频-b"
+
+
+def test_item_to_job_video_hint(session, monkeypatch):
+    monkeypatch.setattr("inkflow.services.jobs.enqueue", lambda *a, **k: None)
+    item = _make_item(session, source_key="wechat", title="视频-b",
+                      url="https://v.qq.com/x/page/b.html", extra={"kind": "video"})
+    job_id = ts.item_to_job(item.id)
+    req = session.get(GenerationJob, job_id).user_requirements or ""
+    assert "视频素材" in req
+    assert "口播文案" in req
 
 
 def test_last_collect_time_persisted(session, monkeypatch):

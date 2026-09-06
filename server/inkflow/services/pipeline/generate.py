@@ -31,9 +31,16 @@ class PipelineCancelled(Exception):
 class StageRecorder:
     used: dict[str, str] = field(default_factory=dict)
     rendered: dict[str, str] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+
+    def warn(self, msg: str) -> None:
+        """记录阶段降级告警，随 snapshot 落库到任务 prompts_used_json，供排查展示。"""
+        if msg not in self.warnings:
+            self.warnings.append(msg)
 
     def snapshot(self) -> dict:
-        return {"prompts": dict(self.used), "rendered_prompts": dict(self.rendered)}
+        return {"prompts": dict(self.used), "rendered_prompts": dict(self.rendered),
+                "warnings": list(self.warnings)}
 
 
 def _brand_name() -> str:
@@ -42,6 +49,12 @@ def _brand_name() -> str:
 
 def _record_rendered(recorder: StageRecorder, key: str, prompt: str) -> None:
     recorder.rendered[key] = prompt
+
+
+def _short_err(e: Exception, limit: int = 200) -> str:
+    """异常信息截短（LLM 错误里常带大段原始响应），用于落库展示。"""
+    text = " ".join(str(e).split())
+    return text[:limit] + ("…" if len(text) > limit else "") or type(e).__name__
 
 
 class GenerationStages:
@@ -66,7 +79,9 @@ class GenerationStages:
         try:
             data = load_json_from_llm(self.llm.complete(
                 {"task": "understand", "prompt": prompt, "temperature": 0.7, "expect_json": True}))
-        except Exception:
+        except Exception as e:
+            logger.exception("Understand stage failed, using fallback summary")
+            self.recorder.warn(f"素材理解失败（{_short_err(e)}），已用兜底摘要，建议重新生成")
             data = {"summary": "无法理解内容摘要。", "key_points": [], "angles": [], "recommended_angle": "技术解读"}
 
         from inkflow.core.constants import ARTICLE_CATEGORIES
@@ -97,7 +112,9 @@ class GenerationStages:
         try:
             return load_json_from_llm(self.llm.complete(
                 {"task": "outline", "prompt": prompt, "temperature": 0.7, "expect_json": True})).get("sections", [])
-        except Exception:
+        except Exception as e:
+            logger.exception("Outline stage failed, using fallback sections")
+            self.recorder.warn(f"大纲生成失败（{_short_err(e)}），已用兜底三段式，建议重新生成")
             return [{"id": "section-1", "title": "开头引入", "goal": "说明为什么值得关注"},
                     {"id": "section-2", "title": "核心内容", "goal": "拆解主要信息"},
                     {"id": "section-3", "title": "结尾总结", "goal": "收束全文"}]
@@ -121,10 +138,14 @@ class GenerationStages:
             content = self.llm.complete(
                 {"task": "article", "prompt": prompt, "temperature": 0.7, "max_tokens": ARTICLE_MAX_TOKENS})
         except Exception as e:
-            logger.warning("Article generation failed: %s", e)
+            logger.exception("Article generation failed, using placeholder content")
+            self.recorder.warn(f"正文生成失败（{_short_err(e)}），建议稍后重新生成")
             content = "## 开头引入\n\n生成失败，请重试。"
         content = content.strip()
-        return content or "## 开头引入\n\n生成失败，请重试。"
+        if not content:
+            self.recorder.warn("正文生成返回空内容，建议重新生成")
+            return "## 开头引入\n\n生成失败，请重试。"
+        return content
 
     def titles(self, summary: str, angle: str, style_context: str, user_req: str,
                category: str, key_data: list | None = None) -> list[dict]:
@@ -140,10 +161,21 @@ class GenerationStages:
             titles = load_json_from_llm(self.llm.complete(
                 {"task": "titles", "prompt": prompt, "temperature": 0.7, "expect_json": True})).get("titles", [])
         except Exception:
-            titles = [{"text": f"模拟标题 {i}", "style": "通用", "score": 7.0}
-                      for i in range(1, TITLE_CANDIDATE_COUNT + 1)]
+            # JSON 模式偶发被网关拒绝/返回坏 JSON 时，不带 response_format 重试一次
+            logger.exception("Titles generation (json mode) failed, retrying without response_format")
+            try:
+                titles = load_json_from_llm(self.llm.complete(
+                    {"task": "titles", "prompt": prompt, "temperature": 0.7})).get("titles", [])
+            except Exception as e2:
+                logger.exception("Titles generation fallback failed, using placeholder titles")
+                self.recorder.warn(f"标题生成失败（{_short_err(e2)}），当前为占位标题，建议重新生成")
+                titles = [{"text": f"模拟标题 {i}", "style": "通用", "score": 7.0}
+                          for i in range(1, TITLE_CANDIDATE_COUNT + 1)]
+        short_by = TITLE_CANDIDATE_COUNT - len(titles)
         while len(titles) < TITLE_CANDIDATE_COUNT:
             titles.append({"text": f"补充标题 {len(titles) + 1}", "style": "通用", "score": 6.0})
+        if short_by > 0:
+            self.recorder.warn(f"标题仅生成 {TITLE_CANDIDATE_COUNT - short_by} 个，已用占位补齐 {short_by} 个")
         return titles[:TITLE_CANDIDATE_COUNT]
 
     # ------------------------------------------------------------------
@@ -160,6 +192,7 @@ class GenerationStages:
             revised = self.llm.complete({"task": "deai", "prompt": prompt, "temperature": 0.5, "max_tokens": ARTICLE_MAX_TOKENS})
         except Exception as e:
             logger.warning("De-AI pass failed, keeping original: %s", e)
+            self.recorder.warn(f"去 AI 味润色失败（{_short_err(e)}），已保留原文")
             return article_md
         revised = (revised or "").strip()
         # 输出不可用（空/没有正文结构）时保底用原文

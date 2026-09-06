@@ -31,7 +31,7 @@ async function load() {
   } catch (e) {
     if ((e as { status?: number }).status === 404) {
       message.error('任务不存在')
-      router.replace('/')
+      router.replace({ name: 'dashboard' })
     }
   } finally {
     loading.value = false
@@ -101,8 +101,20 @@ const keyDataItems = computed(() => {
     .filter((d) => d.value || d.context)
 })
 
+// ---- 阶段降级告警（后端 recorder.warnings 落库，随任务展示失败原因） ----
+const stageWarnings = computed(() => {
+  const w = (job.value?.prompts_used as Record<string, unknown> | undefined)?.warnings
+  return Array.isArray(w) ? w.filter((x): x is string => typeof x === 'string') : []
+})
+
 // ---- 标题选择 ----
 const selectedTitleId = ref<number | null>(null)
+
+// 全部候选都是占位标题（模型调用失败时的降级产物），提示用户重新生成
+const titlesDegraded = computed(() => {
+  const ts = job.value?.titles ?? []
+  return ts.length > 0 && ts.every((t) => /^(模拟标题|补充标题)\s*\d*$/.test((t.text || '').trim()))
+})
 
 async function saveTitle() {
   if (!job.value || !selectedTitleId.value) return
@@ -340,7 +352,7 @@ function doDelete() {
     onPositiveClick: async () => {
       await api.del(`/api/v1/jobs/${job.value!.id}`)
       message.success('任务已删除')
-      router.replace('/')
+      router.replace({ name: 'dashboard' })
     },
   })
 }
@@ -485,6 +497,13 @@ async function submitFeedback() {
           {{ job.error_message }}
         </n-alert>
 
+        <n-alert v-if="stageWarnings.length" type="warning" style="margin-bottom: 16px">
+          <div style="font-weight: 600; margin-bottom: 4px">生成过程出现 {{ stageWarnings.length }} 项降级（可重新生成重试）</div>
+          <ul style="margin: 0; padding-left: 18px">
+            <li v-for="(w, i) in stageWarnings" :key="i" style="font-size: 13px; margin-bottom: 2px">{{ w }}</li>
+          </ul>
+        </n-alert>
+
         <!-- 进度：紧凑 chips（自适应换行，不横向溢出） -->
         <n-card size="small" style="margin-bottom: 16px">
           <div class="step-chips">
@@ -535,6 +554,12 @@ async function submitFeedback() {
 
         <!-- 标题候选 -->
         <n-card v-if="job.titles.length" title="标题候选（选择一个用于导出文件名与终稿）" size="small" style="margin-bottom: 16px">
+          <n-alert v-if="titlesDegraded" type="warning" style="margin-bottom: 12px">
+            标题生成时模型调用失败，当前为占位标题，请勿直接使用。
+            <n-button size="tiny" type="warning" ghost style="margin-left: 8px" @click="doRegenerate">
+              重新生成
+            </n-button>
+          </n-alert>
           <n-radio-group v-model:value="selectedTitleId" style="display: flex; flex-direction: column; gap: 4px">
             <div v-for="t in job.titles" :key="t.id" style="display: flex; align-items: center; gap: 8px">
               <n-radio :value="t.id" style="flex: 1">

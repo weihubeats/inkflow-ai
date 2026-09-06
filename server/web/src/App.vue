@@ -8,6 +8,7 @@ const route = useRoute()
 const router = useRouter()
 
 const activeMenu = computed(() => {
+  if (route.name === 'home') return 'home'
   if (route.name === 'trending') return 'trending'
   if (route.name === 'articles') return 'articles'
   if (route.name === 'ai-media') return 'ai-media'
@@ -18,6 +19,7 @@ const activeMenu = computed(() => {
 })
 
 const menuOptions = [
+  { label: '首页', key: 'home' },
   { label: '任务台', key: 'dashboard' },
   { label: '文章列表', key: 'articles' },
   { label: 'AI 媒体', key: 'ai-media' },
@@ -49,7 +51,7 @@ const themeOverrides = {
           <api-error-bridge />
           <n-layout style="height: 100vh">
             <n-layout-header bordered style="height: 56px; display: flex; align-items: center; padding: 0 24px; gap: 24px">
-              <div style="display: flex; align-items: center; gap: 10px">
+              <div class="brand" @click="router.push({ name: 'home' })">
                 <span style="font-size: 20px">📝</span>
                 <span style="font-size: 16px; font-weight: 700; letter-spacing: 1px">InkFlow · AI 自媒体工场</span>
               </div>
@@ -64,3 +66,16 @@ const themeOverrides = {
     </n-notification-provider>
   </n-config-provider>
 </template>
+
+<style scoped>
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+.brand:hover {
+  opacity: 0.85;
+}
+</style>

@@ -72,18 +72,31 @@ def _check_file(filename: str, size: int) -> tuple[str, str]:
     return ext, kind
 
 
+def _resolve_source(session, source_id: int | None) -> None:
+    """校验图生视频的源图片：必须存在且为图片类型。"""
+    if source_id is None:
+        return
+    src = session.get(AiMedia, source_id)
+    if not src:
+        raise ValueError(f"源图片 {source_id} 不存在")
+    if src.kind != "image":
+        raise ValueError("源媒体必须是图片（图生视频流程）")
+
+
 def save_upload(filename: str, content: bytes, content_type: str | None = None,
-                prompt: str = "", model: str | None = None) -> dict:
+                prompt: str = "", model: str | None = None,
+                source_id: int | None = None) -> dict:
     if not (prompt or "").strip():
         raise ValueError("提示词不能为空（必填）")
     size = len(content or b"")
     ext, kind = _check_file(filename, size)
     return _store(filename, ext, kind, content,
                   content_type or mimetypes.guess_type(filename)[0],
-                  prompt=prompt, model=model)
+                  prompt=prompt, model=model, source_id=source_id)
 
 
-def save_from_url(url: str, prompt: str = "", model: str | None = None) -> dict:
+def save_from_url(url: str, prompt: str = "", model: str | None = None,
+                  source_id: int | None = None) -> dict:
     from inkflow.services.pipeline.urls import is_safe_url
 
     raw = (url or "").strip()
@@ -118,7 +131,7 @@ def save_from_url(url: str, prompt: str = "", model: str | None = None) -> dict:
     filename = _filename_from_url(raw, ext)
     return _store(filename, ext, kind, content,
                   content_type or mimetypes.guess_type(filename)[0],
-                  prompt=prompt, model=model)
+                  prompt=prompt, model=model, source_id=source_id)
 
 
 def _guess_ext(url: str, content_type: str) -> str:
@@ -146,7 +159,8 @@ def _filename_from_url(url: str, ext: str) -> str:
 
 
 def _store(filename: str, ext: str, kind: str, content: bytes, content_type: str | None,
-           prompt: str = "", model: str | None = None) -> dict:
+           prompt: str = "", model: str | None = None,
+           source_id: int | None = None) -> dict:
     safe_base = _SAFE_NAME_RE.sub("_", Path(filename).stem).strip("._")[:60] or "media"
     stored = f"{safe_base}_{uuid.uuid4().hex[:8]}{ext}"
     dest = media_dir() / stored
@@ -155,6 +169,9 @@ def _store(filename: str, ext: str, kind: str, content: bytes, content_type: str
     web_path = f"/images/ai_media/{stored}"
     session = get_session()
     try:
+        if source_id is not None and kind != "video":
+            raise ValueError("只有视频可以关联源图片")
+        _resolve_source(session, source_id)
         row = AiMedia(
             kind=kind,
             filename=filename,
@@ -164,32 +181,39 @@ def _store(filename: str, ext: str, kind: str, content: bytes, content_type: str
             mime_type=mime,
             prompt=(prompt or "").strip(),
             model=(model or "").strip() or None,
+            source_id=source_id,
         )
         session.add(row)
         session.commit()
         session.refresh(row)
-        return _serialize(row)
+        return _serialize(row, session=session)
     finally:
         session.close()
 
 
 def list_media(kind: str | None = None, q: str | None = None,
-               limit: int = 20, offset: int = 0) -> dict:
+               limit: int = 20, offset: int = 0, source_id: int | None = None) -> dict:
     session = get_session()
     try:
         rows = session.exec(select(AiMedia).order_by(col(AiMedia.id).desc())).all()
         if kind in ("image", "video"):
             rows = [r for r in rows if r.kind == kind]
+        if source_id is not None:
+            rows = [r for r in rows if r.source_id == source_id]
         kw = (q or "").strip().lower()
         if kw:
             rows = [r for r in rows if kw in (r.prompt or "").lower() or kw in (r.filename or "").lower()]
         total = len(rows)
-        return {"items": [_serialize(r) for r in rows[offset:offset + limit]], "total": total}
+        return {"items": [_serialize(r, session=session) for r in rows[offset:offset + limit]], "total": total}
     finally:
         session.close()
 
 
-def update_media(asset_id: int, prompt: str | None = None, model: str | None = None) -> dict:
+_UNSET: object = object()
+
+
+def update_media(asset_id: int, prompt: str | None = None, model: str | None = None,
+                 source_id: int | None | object = _UNSET) -> dict:
     session = get_session()
     try:
         row = session.get(AiMedia, asset_id)
@@ -199,10 +223,15 @@ def update_media(asset_id: int, prompt: str | None = None, model: str | None = N
             row.prompt = prompt.strip()
         if model is not None:
             row.model = model.strip() or None
+        if source_id is not _UNSET:
+            if source_id is not None and row.kind != "video":
+                raise ValueError("只有视频可以关联源图片")
+            _resolve_source(session, source_id)  # type: ignore[arg-type]
+            row.source_id = source_id  # type: ignore[assignment]
         session.add(row)
         session.commit()
         session.refresh(row)
-        return _serialize(row)
+        return _serialize(row, session=session)
     finally:
         session.close()
 
@@ -219,13 +248,27 @@ def delete_media(asset_id: int) -> None:
                 p.unlink()
         except OSError as e:
             logger.warning("Failed to remove ai media file %s: %s", row.file_path, e)
+        # 子记录（基于此图生成的视频）解除关联后保留
+        for child in session.exec(select(AiMedia).where(AiMedia.source_id == asset_id)).all():
+            child.source_id = None
+            session.add(child)
         session.delete(row)
         session.commit()
     finally:
         session.close()
 
 
-def _serialize(r: AiMedia) -> dict:
+def _serialize(r: AiMedia, session=None) -> dict:
+    source = None
+    derived_count = 0
+    if session is not None:
+        if r.source_id:
+            src = session.get(AiMedia, r.source_id)
+            if src:
+                source = {"id": src.id, "filename": src.filename,
+                          "web_path": src.web_path, "kind": src.kind}
+        derived_count = len(session.exec(
+            select(AiMedia.id).where(AiMedia.source_id == r.id)).all())
     return {
         "id": r.id,
         "kind": r.kind,
@@ -236,5 +279,8 @@ def _serialize(r: AiMedia) -> dict:
         "mime_type": r.mime_type,
         "prompt": r.prompt or "",
         "model": r.model,
+        "source_id": r.source_id,
+        "source": source,
+        "derived_count": derived_count,
         "created_at": to_iso(r.created_at) if r.created_at else None,
     }

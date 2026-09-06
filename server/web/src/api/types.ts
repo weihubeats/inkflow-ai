@@ -123,6 +123,9 @@ export interface AiMediaItem {
   mime_type: string | null
   prompt: string
   model: string | null
+  source_id: number | null
+  source: { id: number; filename: string; web_path: string; kind: string } | null
+  derived_count: number
   created_at: string | null
 }
 
@@ -243,6 +246,19 @@ export interface TrendingItemData {
   ai_summary: string | null
   extra: Record<string, unknown>
   created_at: string
+}
+
+export interface StatsOverview {
+  jobs: {
+    total: number
+    by_status: Record<string, number>
+    recent: { id: number; url: string; source_type: string; status: string; created_at: string }[]
+  }
+  articles: { exported: number }
+  images: { total: number }
+  ai_media: { total: number }
+  trending: { today: number }
+  style: { rules_total: number; rules_enabled: number; corpus: number; feedback: number }
 }
 
 export type Json = Record<string, unknown>

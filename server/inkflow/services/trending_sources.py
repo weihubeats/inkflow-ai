@@ -426,7 +426,38 @@ def _fetch_reddit_hot(params: dict) -> list[dict]:
 
 # ---------------------------------------------------------------------------
 # 抓取器：wechat_hot（微信公众号热文榜，经 TopHub 聚合页解析；微信无公开接口）
+#
+# 条目内容类型 kind（URL 启发式，采集时不抓正文）：
+#   article = 文章（站外链接等纯文字页）
+#   image   = 图文（公众号图文 / 合集，mp 链接默认归此类）
+#   video   = 视频（视频号 / 各视频站链接）
 # ---------------------------------------------------------------------------
+
+WECHAT_KIND_ARTICLE = "article"
+WECHAT_KIND_IMAGE = "image"
+WECHAT_KIND_VIDEO = "video"
+WECHAT_KINDS = (WECHAT_KIND_ARTICLE, WECHAT_KIND_IMAGE, WECHAT_KIND_VIDEO)
+WECHAT_KIND_LABELS = {WECHAT_KIND_ARTICLE: "文章", WECHAT_KIND_IMAGE: "图文", WECHAT_KIND_VIDEO: "视频"}
+
+# 视频号 / 视频站链接特征（大小写不敏感 ، 子串匹配）
+_WECHAT_VIDEO_HINTS = (
+    "/video", "channels", "v.qq.com", "douyin.com", "bilibili.com", "b23.tv",
+    "xigua.com", "kuaishou.com", "haokan.baidu", "weishi.qq", "miaopai.com",
+    "acfun.cn", "youtube.com", "youtu.be", "tiktok.com",
+)
+
+
+def classify_wechat_kind(url: str) -> str:
+    """按链接启发式判断微信条目类型（不抓正文，零成本）。"""
+    lowered = (url or "").lower()
+    if any(h in lowered for h in _WECHAT_VIDEO_HINTS):
+        return WECHAT_KIND_VIDEO
+    if "mp.weixin.qq.com" in lowered:
+        # 公众号图文（含合集 appmsgalbum）；视频榜条目同样落到公众号图文页，
+        # 由来源级默认 kind（params.kind）覆盖，见 _fetch_wechat_hot
+        return WECHAT_KIND_IMAGE
+    return WECHAT_KIND_ARTICLE
+
 
 def _parse_wechat_hot(html_text: str) -> list[dict]:
     soup = BeautifulSoup(html_text, "lxml")
@@ -444,6 +475,15 @@ def _parse_wechat_hot(html_text: str) -> list[dict]:
         seen.add(url)
         heat_m = heat_re.search(tr.get_text(" ", strip=True))
         rank_text = (tr.select_one("th") or tr.select_one("td")).get_text(strip=True) if tr.select_one("th") else ""
+        # 部分榜单（如视频榜）行内附带公众号名称而无阅读数：取标题/排名/详情之外的
+        # 中间单元格做作者（阅读数单元格会被上面的 heat 正则排除）
+        author = None
+        cells = tr.select("td")
+        if len(cells) >= 3:
+            middle = cells[2].get_text(" ", strip=True)
+            if middle and not heat_re.search(middle):
+                author = middle[:60]
+        kind = classify_wechat_kind(url)
         items.append({
             "title": title[:200],
             "url": url,
@@ -451,6 +491,8 @@ def _parse_wechat_hot(html_text: str) -> list[dict]:
             "extra": {
                 "heat": heat_m.group(1) if heat_m else None,
                 "rank_text": rank_text,
+                "author": author,
+                "kind": kind,
             },
         })
     return items
@@ -459,12 +501,19 @@ def _parse_wechat_hot(html_text: str) -> list[dict]:
 def _fetch_wechat_hot(params: dict) -> list[dict]:
     limit = max(1, min(50, int(params.get("limit") or 25)))
     cfg = get_runtime_config_typed("fetch")
-    url = "https://tophub.today/n/WnBe01o371"  # TopHub：微信 24h 热文榜
-    html_text = _http_get_text(url, cfg)
+    node = (params.get("node") or "WnBe01o371").strip() or "WnBe01o371"  # TopHub：微信 24h 热文榜
+    default_kind = (params.get("kind") or "").strip()  # 榜单级默认类型（如视频榜整体记为 video）
+    html_text = _http_get_text(f"https://tophub.today/n/{node}", cfg)
     if not html_text:
         logger.warning("微信热文榜抓取失败（TopHub 不可达）")
         return []
-    return _parse_wechat_hot(html_text)[:limit]
+    items = _parse_wechat_hot(html_text)[:limit]
+    if default_kind in WECHAT_KINDS:
+        for it in items:
+            # 榜单语义优先：视频榜条目即使链到公众号图文页，仍记为视频
+            if it["extra"].get("kind") == WECHAT_KIND_IMAGE:
+                it["extra"]["kind"] = default_kind
+    return items
 
 
 # ---------------------------------------------------------------------------

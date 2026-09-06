@@ -3,7 +3,8 @@ import { createRouter, createWebHistory } from 'vue-router'
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', name: 'dashboard', component: () => import('./views/Dashboard.vue') },
+    { path: '/', name: 'home', component: () => import('./views/Home.vue') },
+    { path: '/tasks', name: 'dashboard', component: () => import('./views/Dashboard.vue') },
     { path: '/jobs/:id', name: 'job-detail', component: () => import('./views/JobDetail.vue') },
     { path: '/articles', name: 'articles', component: () => import('./views/Articles.vue') },
     { path: '/ai-media', name: 'ai-media', component: () => import('./views/AiMedia.vue') },

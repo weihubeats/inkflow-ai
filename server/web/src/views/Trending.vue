@@ -16,6 +16,8 @@ const activeSource = ref<string>('')
 const date = ref('')
 const items = ref<TrendingItemData[]>([])
 const itemsTotal = ref(0)
+const kindCounts = ref<Record<string, number>>({})
+const activeKind = ref<string>('')
 const page = ref(1)
 const pageSize = ref(12)
 const loading = ref(false)
@@ -84,11 +86,13 @@ async function loadItems() {
       limit: String(pageSize.value),
       offset: String((page.value - 1) * pageSize.value),
     })
-    const data = await api.get<{ date: string; total: number; items: TrendingItemData[] }>(
+    if (activeKind.value) qs.set('kind', activeKind.value)
+    const data = await api.get<{ date: string; total: number; items: TrendingItemData[]; kind_counts?: Record<string, number> }>(
       `/api/v1/trending/items?${qs}`,
     )
     items.value = data.items
     itemsTotal.value = data.total ?? data.items.length
+    kindCounts.value = data.kind_counts ?? {}
     date.value = data.date
   } finally {
     loading.value = false
@@ -109,6 +113,7 @@ function onPageSizeChange(ps: number) {
 function selectSource(key: string) {
   if (activeSource.value === key) return
   activeSource.value = key
+  activeKind.value = ''
   page.value = 1
   loadItems()
 }
@@ -163,6 +168,32 @@ async function toJob(item: TrendingItemData) {
   await router.push(`/jobs/${created.id}`)
 }
 
+/** 内容类型徽标（微信热文榜：文章 / 图文 / 视频，URL 启发式划分）。 */
+const KIND_ORDER = ['article', 'image', 'video']
+const KIND_META: Record<string, { label: string; icon: string }> = {
+  article: { label: '文章', icon: '📝' },
+  image: { label: '图文', icon: '🖼' },
+  video: { label: '视频', icon: '🎬' },
+}
+
+function kindOf(item: TrendingItemData): string {
+  const k = (item.extra || {}).kind
+  return typeof k === 'string' && KIND_META[k] ? k : ''
+}
+
+const kindTabs = computed(() => {
+  const tabs = KIND_ORDER.filter((k) => (kindCounts.value[k] ?? 0) > 0)
+    .map((k) => ({ key: k, label: `${KIND_META[k].icon} ${KIND_META[k].label}`, count: kindCounts.value[k] }))
+  return tabs.length ? [{ key: '', label: '全部', count: itemsTotal.value }, ...tabs] : []
+})
+
+function setKind(key: string) {
+  if (activeKind.value === key) return
+  activeKind.value = key
+  page.value = 1
+  loadItems()
+}
+
 /** 按来源类型渲染条目的指标行。 */
 function metrics(item: TrendingItemData): string {
   const e = (item.extra || {}) as Record<string, unknown>
@@ -186,6 +217,7 @@ function metrics(item: TrendingItemData): string {
     if (e.volume != null) parts.push(`${Number(e.volume).toLocaleString()} 条帖子`)
   } else if (type === 'wechat_hot') {
     if (e.heat) parts.push(`🔥 ${e.heat}阅读`)
+    if (e.author) parts.push(`👤 ${e.author}`)
   }
   return parts.join(' · ')
 }
@@ -282,12 +314,25 @@ onBeforeUnmount(() => {
         />
 
         <n-spin :show="loading">
+          <div v-if="kindTabs.length" style="display: flex; gap: 6px; margin-bottom: 12px">
+            <n-tag
+              v-for="t in kindTabs" :key="t.key"
+              :type="activeKind === t.key ? 'primary' : 'default'"
+              :bordered="activeKind !== t.key" size="small" round
+              style="cursor: pointer" @click="setKind(t.key)"
+            >
+              {{ t.label }} {{ t.count }}
+            </n-tag>
+          </div>
           <n-grid :cols="3" :x-gap="12" :y-gap="12" responsive="screen" item-responsive>
             <n-gi v-for="item in items" :key="item.id" span="3 s:1 m:1">
               <div class="item-card">
                 <div style="display: flex; gap: 10px; align-items: flex-start">
                   <span class="rank">{{ item.rank }}</span>
                   <a class="title" :href="item.url" target="_blank" :title="item.title">{{ item.title }}</a>
+                  <n-tag v-if="kindOf(item)" size="tiny" :bordered="false" style="flex-shrink: 0">
+                    {{ KIND_META[kindOf(item)].icon }} {{ KIND_META[kindOf(item)].label }}
+                  </n-tag>
                 </div>
                 <n-text v-if="metrics(item)" depth="3" style="font-size: 12px">{{ metrics(item) }}</n-text>
                 <n-text depth="3" class="summary">{{ item.ai_summary || item.description || '（暂无说明）' }}</n-text>

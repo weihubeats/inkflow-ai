@@ -260,6 +260,7 @@ class GithubFetcher(BaseFetcher):
                 metadata["language"] = repo_data.get("language")
                 metadata["description"] = repo_data.get("description")
                 metadata["topics"] = repo_data.get("topics", [])
+                metadata["default_branch"] = repo_data.get("default_branch") or "main"
 
             if url_type == "issue" and "issue_number" in parsed:
                 issue_data = self._fetch_api(
