@@ -33,7 +33,7 @@ cd frontend && npm run dev           # http://localhost:5173，/api 代理到 80
 - **热点搜集**：多来源热点榜（GitHub Trending 按语言/周期、Hacker News 等，来源目录 `app/trending_sources.json` 可自由增删），AI 生成中文说明，看中的条目一键转成生成任务。
 - **生成模式**：`创作`（理解素材后按公众号风格重写）/ `忠实译`（逐段忠实转成中文，不改编不删减）。
 - **抓取降级链**：直连抓取 → Medium JSON → Reader API（r.jina.ai）→ Wayback 存档 → 手动粘贴正文。
-- **任务详情**：标题候选打分选择、Markdown 编辑、公众号 HTML 预览/复制、段落改写、素材配图、导出。
+- **任务详情**：标题候选打分选择、Markdown 分屏实时预览、一键复制到公众号（富文本粘贴保留样式）、段落改写、素材配图、导出。
 - **去 AI 味**：创作模式正文写完自动对照「AI 味审查清单」（套话/空洞拔高/排比/节奏均匀等，可在设置页编辑 `app/prompts/deai_rules.j2`）审查改写一遍；任务详情页也可手动重跑。可在设置页关闭。
 - **自动导出**：生成/保存终稿后自动把 Markdown 写入 `ARTICLE_OUTPUT_DIR`（默认 `../wechat-tech-articles/`），配图复制到其 `images/` 子目录并改写为相对路径。
 - **风格工场**：

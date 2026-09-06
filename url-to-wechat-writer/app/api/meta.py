@@ -1,5 +1,6 @@
-"""/api/v1/meta：前端与后端共享的常量（分类、来源类型、任务步骤、模式）。"""
+"""/api/v1/meta：前端与后端共享的常量（分类、来源类型、任务步骤、模式）+ 渲染工具。"""
 from fastapi import APIRouter
+from pydantic import BaseModel
 
 from app.core.constants import (
     ARTICLE_CATEGORIES,
@@ -7,8 +8,19 @@ from app.core.constants import (
     JOB_STEPS,
     SOURCE_TYPES,
 )
+from app.services.pipeline.assemble import markdown_to_wechat_html
 
 router = APIRouter()
+
+
+class RenderWechatRequest(BaseModel):
+    content: str
+
+
+@router.post("/render/wechat")
+def render_wechat(body: RenderWechatRequest):
+    """Markdown → 公众号内联样式 HTML（预览与「复制到公众号」共用，保证与保存结果一致）。"""
+    return {"html": markdown_to_wechat_html(body.content)}
 
 
 @router.get("/meta")

@@ -364,6 +364,21 @@ def test_deai_rewrite_api(test_client, session, monkeypatch):
     assert bad.status_code == 400
 
 
+def test_render_wechat_api(test_client):
+    """预览与「复制到公众号」共用的渲染接口：Markdown → 内联样式 HTML。"""
+    resp = test_client.post("/api/v1/render/wechat", json={
+        "content": "## 标题\n\n**加粗** 和 [链接](https://example.com)"
+    })
+    assert resp.status_code == 200
+    html = resp.json()["html"]
+    assert "<h2" in html and "style=" in html
+    assert "<strong>" in html
+    assert 'href="https://example.com"' in html
+
+    empty = test_client.post("/api/v1/render/wechat", json={"content": ""})
+    assert empty.status_code == 200
+
+
 def test_markdown_to_html():
     from app.services.pipeline.assemble import markdown_to_wechat_html
 

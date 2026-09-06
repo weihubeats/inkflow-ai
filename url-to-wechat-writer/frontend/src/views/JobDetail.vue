@@ -27,6 +27,7 @@ async function load() {
     //（覆盖：生成完成时自动填充、重新生成后刷新、切换任务后加载）
     if (!contentDirty.value) content.value = effectiveContent.value
     selectedTitleId.value = job.value?.selected_title_id ?? null
+    schedulePreview()
   } catch (e) {
     if ((e as { status?: number }).status === 404) {
       message.error('任务不存在')
@@ -58,6 +59,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer)
+  if (previewTimer) window.clearTimeout(previewTimer)
 })
 
 // ---- 进度 chips ----
@@ -119,6 +121,59 @@ const effectiveContent = computed(() => job.value?.final_content || job.value?.a
 function onContentInput(v: string) {
   content.value = v
   contentDirty.value = true
+  schedulePreview()
+}
+
+// ---- 实时预览 + 复制到公众号（渲染统一走后端，保证与保存结果一致） ----
+const viewMode = ref<'split' | 'edit' | 'preview'>('split')
+const previewHtml = ref('')
+let previewTimer: number | null = null
+
+function schedulePreview() {
+  if (previewTimer) window.clearTimeout(previewTimer)
+  previewTimer = window.setTimeout(renderPreview, 400)
+}
+
+async function renderPreview() {
+  const text = content.value
+  if (!text.trim()) {
+    previewHtml.value = ''
+    return
+  }
+  const d = await api.post<{ html: string }>('/api/v1/render/wechat', { content: text })
+  // 防止乱序响应覆盖新内容
+  if (text === content.value) previewHtml.value = d.html
+}
+
+async function copyForWechat() {
+  const d = await api.post<{ html: string }>('/api/v1/render/wechat', { content: content.value })
+  const html = d.html
+  try {
+    // 现代浏览器：以 text/html 富文本写入剪贴板，公众号编辑器粘贴即保留样式
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob([content.value], { type: 'text/plain' }),
+      }),
+    ])
+  } catch {
+    // 兜底：隐藏可编辑区域选中后 execCommand 复制富文本
+    const holder = document.createElement('div')
+    holder.contentEditable = 'true'
+    holder.innerHTML = html
+    holder.style.position = 'fixed'
+    holder.style.left = '-9999px'
+    document.body.appendChild(holder)
+    const range = document.createRange()
+    range.selectNodeContents(holder)
+    const sel = window.getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+    document.execCommand('copy')
+    sel?.removeAllRanges()
+    holder.remove()
+  }
+  message.success('已复制公众号富文本，去公众号编辑器直接粘贴即可')
 }
 
 // 从任务列表等处在不同任务间导航时，组件会被复用（路由参数变化），必须重新加载
@@ -154,8 +209,7 @@ async function copyText(text: string | null | undefined, label: string) {
 }
 
 const previewSrcdoc = computed(() => {
-  const html = job.value?.article_html || ''
-  return `<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:-apple-system,'PingFang SC',sans-serif;padding:16px;max-width:640px;margin:0 auto;line-height:1.8;background:#fff;color:#111}</style></head><body>${html}</body></html>`
+  return `<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:-apple-system,'PingFang SC',sans-serif;padding:16px;max-width:640px;margin:0 auto;line-height:1.8;background:#fff;color:#111}</style></head><body>${previewHtml.value}</body></html>`
 })
 
 // ---- 去 AI 味（手动，创作模式） ----
@@ -420,17 +474,27 @@ async function submitFeedback() {
                 :loading="deaiRunning" @click="doDeai"
               >去 AI 味</n-button>
               <n-button size="small" @click="copyText(content, 'Markdown ')">复制 MD</n-button>
-              <n-button size="small" @click="copyText(job.article_html, '公众号 HTML ')">复制 HTML</n-button>
+              <n-button size="small" type="success" ghost :disabled="!content" @click="copyForWechat">复制到公众号</n-button>
             </n-space>
           </template>
-          <n-tabs type="segment" default-value="edit">
-            <n-tab-pane name="edit" tab="编辑">
-              <n-input :value="content" @update:value="onContentInput" type="textarea" :rows="18" style="font-family: 'SF Mono', Menlo, monospace; font-size: 13px" />
-            </n-tab-pane>
-            <n-tab-pane name="preview" tab="预览">
-              <iframe :srcdoc="previewSrcdoc" style="width: 100%; height: 520px; border: 1px solid #333; border-radius: 8px; background: #fff" />
-            </n-tab-pane>
-          </n-tabs>
+          <n-radio-group v-model:value="viewMode" size="small" style="margin-bottom: 10px">
+            <n-radio-button value="split">分屏</n-radio-button>
+            <n-radio-button value="edit">编辑</n-radio-button>
+            <n-radio-button value="preview">预览</n-radio-button>
+          </n-radio-group>
+          <div style="display: flex; gap: 12px; align-items: stretch">
+            <n-input
+              v-if="viewMode !== 'preview'"
+              :value="content" @update:value="onContentInput" type="textarea" :rows="20"
+              placeholder="左边写 Markdown，右边实时预览公众号效果"
+              style="flex: 1; font-family: 'SF Mono', Menlo, monospace; font-size: 13px"
+            />
+            <iframe
+              v-if="viewMode !== 'edit'"
+              :srcdoc="previewSrcdoc"
+              style="flex: 1; min-height: 460px; height: auto; border: 1px solid #333; border-radius: 8px; background: #fff"
+            />
+          </div>
           <n-button type="primary" style="margin-top: 12px" @click="saveFinal">保存终稿</n-button>
         </n-card>
 
