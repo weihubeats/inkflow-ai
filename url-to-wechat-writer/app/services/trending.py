@@ -3,6 +3,7 @@
 来源目录与抓取器见 :mod:`app.services.trending_sources`；本模块负责采集编排、
 状态跟踪、入库、AI 摘要与转任务。
 """
+import json
 import logging
 import re
 import threading
@@ -12,7 +13,7 @@ from sqlmodel import col, select
 
 from app.core.utils import truncate, utcnow
 from app.db import get_session
-from app.models import TrendingItem
+from app.models import AppSetting, TrendingItem
 from app.services.llm import get_llm_provider, load_json_from_llm
 from app.services.runtime_config import get_runtime_config_typed
 from app.services.trending_sources import fetch_source, find_source, get_sources
@@ -29,9 +30,56 @@ def trending_date() -> str:
     return datetime.now().strftime("%Y-%m-%d")
 
 
+_COLLECT_STATE_KEY = "trending_collect_state"
+
+
+def _load_persisted_times() -> dict[str, str]:
+    """上次采集完成时间（来源 -> ISO 时间），持久化在 app_settings，重启不丢。"""
+    session = get_session()
+    try:
+        row = session.get(AppSetting, _COLLECT_STATE_KEY)
+        if not row or not row.value:
+            return {}
+        data = json.loads(row.value)
+        return data if isinstance(data, dict) else {}
+    except (ValueError, OSError):
+        return {}
+    finally:
+        session.close()
+
+
+def _persist_collect_time(source_key: str) -> None:
+    session = get_session()
+    try:
+        row = session.get(AppSetting, _COLLECT_STATE_KEY)
+        data = {}
+        if row and row.value:
+            try:
+                data = json.loads(row.value)
+            except ValueError:
+                data = {}
+        data[source_key] = utcnow().isoformat()
+        if row is None:
+            row = AppSetting(key=_COLLECT_STATE_KEY, value=json.dumps(data, ensure_ascii=False))
+        else:
+            row.value = json.dumps(data, ensure_ascii=False)
+        session.add(row)
+        session.commit()
+    finally:
+        session.close()
+
+
 def collect_states() -> dict[str, dict]:
+    """内存运行状态 + 持久化的上次采集时间合并。"""
+    persisted = _load_persisted_times()
     with _states_lock:
-        return {k: dict(v) for k, v in _states.items()}
+        merged = {k: dict(v) for k, v in _states.items()}
+    for key, at in persisted.items():
+        state = merged.setdefault(key, {
+            "active": False, "date": "", "stage": "", "method": "", "error": None, "updated_at": None,
+        })
+        state["last_collect_at"] = at
+    return merged
 
 
 def _set_state(source_key: str, **kwargs) -> None:
@@ -188,6 +236,11 @@ def _run_collect(source_key: str, date: str) -> None:
         logger.exception("Trending collect failed for %s/%s", date, source_key)
         _set_state(source_key, error=str(e))
     finally:
+        # 先持久化再置 inactive，保证等待方看到 active=False 时时间已落库
+        try:
+            _persist_collect_time(source_key)
+        except Exception:
+            logger.debug("Persist collect time failed for %s", source_key, exc_info=True)
         _set_state(source_key, active=False)
 
 

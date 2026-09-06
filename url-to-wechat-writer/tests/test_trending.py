@@ -2,7 +2,7 @@
 import pytest
 from sqlmodel import select
 
-from app.models import GenerationJob, TrendingItem
+from app.models import AppSetting, GenerationJob, TrendingItem
 from app.services import trending as ts
 from app.services import trending_sources as tsrc
 
@@ -332,6 +332,46 @@ def test_lenient_summary_items_recovers_broken_json():
     assert [i["rank"] for i in items] == [1, 2, 3]
     assert "外国人共存大臣" in items[0]["summary"]
     assert items[2]["summary"] == "普通条目"
+
+
+def test_parse_wechat_hot():
+    html_text = """
+    <html><body><table><tr><td>1.</td>
+      <td><a href="https://mp.weixin.qq.com/s?__biz=abc">AI 编程一周实录：效率翻倍</a></td>
+      <td>10.0万</td></tr>
+    <tr><td>2.</td>
+      <td><a href="https://mp.weixin.qq.com/s?__biz=def">深度：大模型的下一步</a></td>
+      <td>8.5万</td></tr>
+    <tr><td>3.</td>
+      <td><a href="https://mp.weixin.qq.com/s?__biz=abc">AI 编程一周实录：效率翻倍</a></td>
+      <td>10.0万</td></tr>
+    </table></body></html>
+    """
+    items = tsrc._parse_wechat_hot(html_text)
+    assert len(items) == 2  # 重复条目去重
+    assert items[0]["title"] == "AI 编程一周实录：效率翻倍"
+    assert items[0]["extra"]["heat"] == "10.0万"
+    assert items[0]["url"].startswith("https://mp.weixin.qq.com/")
+
+
+def test_last_collect_time_persisted(session, monkeypatch):
+    """采集完成后把时间持久化到 app_settings，重启后仍可见。"""
+    monkeypatch.setattr(ts, "fetch_source", lambda source: [
+        {"title": "x", "url": f"https://example.com/{source.key}", "description": None, "extra": {}},
+    ])
+    ts.collect_trending("github")
+    _wait_idle()
+
+    states = ts.collect_states()
+    assert "last_collect_at" in states.get("github", {})
+    from app.db import get_session
+
+    s = get_session()
+    try:
+        row = s.get(AppSetting, "trending_collect_state")
+        assert row is not None and "github" in row.value
+    finally:
+        s.close()
 
 
 def test_trending_api_endpoints(test_client, monkeypatch):

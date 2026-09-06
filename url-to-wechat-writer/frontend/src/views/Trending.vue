@@ -26,6 +26,7 @@ interface CollectState {
   method: string
   error: string | null
   updated_at: string | null
+  last_collect_at?: string | null
 }
 
 const stageLabel: Record<string, string> = {
@@ -160,8 +161,21 @@ function metrics(item: TrendingItemData): string {
     if (e.comments != null) parts.push(`${e.comments} 评`)
   } else if (type === 'x_trends') {
     if (e.volume != null) parts.push(`${Number(e.volume).toLocaleString()} 条帖子`)
+  } else if (type === 'wechat_hot') {
+    if (e.heat) parts.push(`🔥 ${e.heat}阅读`)
   }
   return parts.join(' · ')
+}
+
+function fmtLast(iso?: string | null): string {
+  if (!iso) return '未采集'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '未采集'
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const now = new Date()
+  if (d.toDateString() === now.toDateString()) return `今天 ${hm} 采集`
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm} 采集`
 }
 
 onMounted(async () => {
@@ -212,9 +226,16 @@ onBeforeUnmount(() => {
               :class="{ active: s.key === activeSource }"
               @click="selectSource(s.key)"
             >
-              <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ s.name }}</span>
-              <n-spin v-if="states[s.key]?.active" :size="12" />
-              <n-badge v-else-if="states[s.key]?.error" dot type="error" />
+              <div style="flex: 1; min-width: 0">
+                <div style="display: flex; align-items: center; gap: 6px">
+                  <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ s.name }}</span>
+                  <n-spin v-if="states[s.key]?.active" :size="12" />
+                  <n-badge v-else-if="states[s.key]?.error" dot type="error" />
+                </div>
+                <div style="font-size: 11px; color: rgba(255, 255, 255, 0.35); margin-top: 1px">
+                  {{ fmtLast(states[s.key]?.last_collect_at) }}
+                </div>
+              </div>
             </div>
           </div>
         </n-card>

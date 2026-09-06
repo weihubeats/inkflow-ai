@@ -425,6 +425,49 @@ def _fetch_reddit_hot(params: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
+# 抓取器：wechat_hot（微信公众号热文榜，经 TopHub 聚合页解析；微信无公开接口）
+# ---------------------------------------------------------------------------
+
+def _parse_wechat_hot(html_text: str) -> list[dict]:
+    soup = BeautifulSoup(html_text, "lxml")
+    items: list[dict] = []
+    seen: set[str] = set()
+    heat_re = re.compile(r"(\d+(?:\.\d+)?\s*[万千])")
+    for tr in soup.select("tr"):
+        a = tr.select_one("a[href*='mp.weixin.qq.com']")
+        if not a:
+            continue
+        url = a.get("href", "")
+        title = a.get_text(" ", strip=True)
+        if not url or not title or url in seen:
+            continue
+        seen.add(url)
+        heat_m = heat_re.search(tr.get_text(" ", strip=True))
+        rank_text = (tr.select_one("th") or tr.select_one("td")).get_text(strip=True) if tr.select_one("th") else ""
+        items.append({
+            "title": title[:200],
+            "url": url,
+            "description": None,
+            "extra": {
+                "heat": heat_m.group(1) if heat_m else None,
+                "rank_text": rank_text,
+            },
+        })
+    return items
+
+
+def _fetch_wechat_hot(params: dict) -> list[dict]:
+    limit = max(1, min(50, int(params.get("limit") or 25)))
+    cfg = get_runtime_config_typed("fetch")
+    url = "https://tophub.today/n/WnBe01o371"  # TopHub：微信 24h 热文榜
+    html_text = _http_get_text(url, cfg)
+    if not html_text:
+        logger.warning("微信热文榜抓取失败（TopHub 不可达）")
+        return []
+    return _parse_wechat_hot(html_text)[:limit]
+
+
+# ---------------------------------------------------------------------------
 # 注册表：新来源类型在这里注册
 # ---------------------------------------------------------------------------
 
@@ -434,4 +477,5 @@ HANDLERS = {
     "v2ex_hot": _fetch_v2ex_hot,
     "x_trends": _fetch_x_trends,
     "reddit_hot": _fetch_reddit_hot,
+    "wechat_hot": _fetch_wechat_hot,
 }

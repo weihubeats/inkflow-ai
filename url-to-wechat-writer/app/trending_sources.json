@@ -19,7 +19,9 @@
       "name": "GitHub · Python",
       "type": "github_trending",
       "category": "dev",
-      "params": { "language": "python" },
+      "params": {
+        "language": "python"
+      },
       "enabled": true
     },
     {
@@ -27,7 +29,9 @@
       "name": "GitHub · 本周热门",
       "type": "github_trending",
       "category": "dev",
-      "params": { "since": "weekly" },
+      "params": {
+        "since": "weekly"
+      },
       "enabled": true
     },
     {
@@ -35,7 +39,9 @@
       "name": "Hacker News 热榜",
       "type": "hacker_news",
       "category": "community",
-      "params": { "limit": 25 },
+      "params": {
+        "limit": 25
+      },
       "enabled": true
     },
     {
@@ -43,7 +49,19 @@
       "name": "V2EX 热门",
       "type": "v2ex_hot",
       "category": "community",
-      "params": { "limit": 25 },
+      "params": {
+        "limit": 25
+      },
+      "enabled": true
+    },
+    {
+      "key": "wechat",
+      "name": "微信热文榜",
+      "type": "wechat_hot",
+      "category": "community",
+      "params": {
+        "limit": 25
+      },
       "enabled": true
     },
     {
@@ -51,7 +69,9 @@
       "name": "Reddit 热门",
       "type": "reddit_hot",
       "category": "community",
-      "params": { "limit": 25 },
+      "params": {
+        "limit": 25
+      },
       "enabled": true
     },
     {
@@ -59,7 +79,10 @@
       "name": "Reddit · programming",
       "type": "reddit_hot",
       "category": "community",
-      "params": { "subreddit": "programming", "limit": 25 },
+      "params": {
+        "subreddit": "programming",
+        "limit": 25
+      },
       "enabled": true
     },
     {
@@ -67,7 +90,10 @@
       "name": "X 热门话题",
       "type": "x_trends",
       "category": "social",
-      "params": { "limit": 25, "region": "" },
+      "params": {
+        "limit": 25,
+        "region": ""
+      },
       "enabled": true
     }
   ]
